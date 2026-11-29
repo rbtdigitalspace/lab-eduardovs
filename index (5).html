@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RBT Digital Space | Portal de proyectos</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg: #090d16;
+            --bg-2: #0f1626;
+            --card: rgba(15, 22, 38, 0.6);
+            --line: rgba(255, 255, 255, 0.08);
+            --text: #f1f5f9;
+            --muted: #94a3b8;
+            --dim: #64748b;
+            --cyan: #06b6d4;
+            --indigo: #6366f1;
+            --violet: #8b5cf6;
+            --green: #34d399;
+            --amber: #fbbf24;
+            --rose: #fb7185;
+            --radius: 20px;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: 'Inter', system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            overflow-x: hidden;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        a { color: inherit; text-decoration: none; }
+
+        .wrap { max-width: 1200px; margin: 0 auto; padding: 0 20px; position: relative; z-index: 1; }
+
+        /* Orbes de ambiente */
+        .orb { position: fixed; border-radius: 50%; filter: blur(110px); opacity: 0.18; pointer-events: none; z-index: 0; }
+        .orb.a { width: 380px; height: 380px; background: var(--cyan); top: -120px; left: -120px; }
+        .orb.b { width: 460px; height: 460px; background: var(--violet); top: 40%; right: -180px; }
+
+        /* ---------- Navegación ---------- */
+        header.nav {
+            position: sticky; top: 0; z-index: 20;
+            background: rgba(9, 13, 22, 0.8);
+            backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+            border-bottom: 1px solid var(--line);
+        }
+        .nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 68px; gap: 16px; }
+
+        .brand { display: flex; align-items: center; gap: 12px; }
+        .logo {
+            width: 38px; height: 38px; border-radius: 12px; padding: 1px;
+            background: linear-gradient(135deg, var(--cyan), var(--indigo), var(--violet));
+        }
+        .logo span {
+            width: 100%; height: 100%; border-radius: 11px; background: var(--bg);
+            display: flex; align-items: center; justify-content: center;
+        }
+        .logo svg { width: 18px; height: 18px; color: var(--cyan); }
+        .brand-name { font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 1.05rem; line-height: 1; }
+        .brand-name em { font-style: normal; color: var(--cyan); }
+        .brand-sub { font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); margin-top: 4px; }
+
+        .nav-links { display: flex; gap: 24px; font-size: 0.88rem; color: var(--muted); }
+        .nav-links a:hover { color: var(--cyan); }
+
+        /* ---------- Hero ---------- */
+        .hero { position: relative; padding: 64px 0 40px; overflow: hidden; }
+        #network { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; }
+        .hero .wrap { pointer-events: none; }
+        .hero .wrap * { pointer-events: auto; }
+
+        .pill {
+            display: inline-flex; align-items: center; gap: 10px;
+            padding: 7px 14px; border-radius: 999px; font-size: 0.8rem;
+            background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(6, 182, 212, 0.3); color: #67e8f9;
+        }
+        .dot { position: relative; width: 9px; height: 9px; border-radius: 50%; background: var(--cyan); }
+        .dot::before {
+            content: ''; position: absolute; inset: 0; border-radius: 50%; background: inherit;
+            animation: ring 2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+        }
+        @keyframes ring { 0% { transform: scale(0.85); opacity: 0.9; } 70%, 100% { transform: scale(2.4); opacity: 0; } }
+
+        h1 {
+            font-family: 'Space Grotesk', sans-serif; font-weight: 700;
+            font-size: clamp(2rem, 5vw, 3.4rem); line-height: 1.1; letter-spacing: -0.02em;
+            margin: 20px 0 16px; max-width: 760px;
+        }
+        .grad {
+            background: linear-gradient(135deg, var(--cyan), var(--indigo) 50%, var(--violet));
+            -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+        }
+        .lead { color: #cbd5e1; font-size: clamp(1rem, 1.6vw, 1.15rem); line-height: 1.6; max-width: 640px; }
+
+        /* Métricas reales (se calculan desde la lista de proyectos) */
+        .metrics {
+            display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;
+            margin-top: 36px; max-width: 720px;
+        }
+        .metric {
+            background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px;
+            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+        }
+        .metric b { display: block; font-family: 'Space Grotesk', sans-serif; font-size: 1.7rem; }
+        .metric span { font-size: 0.78rem; color: var(--muted); }
+
+        /* ---------- Portal de proyectos ---------- */
+        .section { padding: 40px 0 80px; }
+        .section-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+        .eyebrow { font-family: ui-monospace, Consolas, monospace; font-size: 0.72rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--cyan); }
+        h2 { font-family: 'Space Grotesk', sans-serif; font-size: clamp(1.6rem, 3vw, 2.2rem); margin-top: 6px; }
+
+        .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 22px; }
+        .search {
+            flex: 1 1 260px; display: flex; align-items: center; gap: 10px;
+            background: rgba(2, 6, 23, 0.7); border: 1px solid #1e293b; border-radius: 14px; padding: 0 14px;
+        }
+        .search:focus-within { border-color: var(--cyan); }
+        .search svg { width: 16px; height: 16px; color: var(--dim); flex: none; }
+        .search input {
+            flex: 1; background: transparent; border: none; outline: none; color: var(--text);
+            font: inherit; font-size: 0.92rem; padding: 12px 0;
+        }
+        .search kbd {
+            font-family: ui-monospace, Consolas, monospace; font-size: 0.7rem; color: var(--dim);
+            border: 1px solid #334155; border-radius: 6px; padding: 2px 6px;
+        }
+
+        .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+        .chip {
+            font: inherit; font-size: 0.82rem; font-weight: 500; cursor: pointer;
+            padding: 9px 14px; border-radius: 12px; color: #cbd5e1;
+            background: rgba(15, 23, 42, 0.8); border: 1px solid #334155; transition: all 0.2s;
+        }
+        .chip:hover { border-color: rgba(6, 182, 212, 0.5); }
+        .chip.active { background: var(--cyan); color: #020617; border-color: var(--cyan); font-weight: 600; }
+
+        select.sort {
+            font: inherit; font-size: 0.82rem; color: #cbd5e1; cursor: pointer;
+            background: rgba(15, 23, 42, 0.8); border: 1px solid #334155; border-radius: 12px; padding: 9px 12px; outline: none;
+        }
+
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; }
+
+        .card {
+            position: relative; display: flex; flex-direction: column; gap: 14px;
+            background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+            padding: 22px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+            transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.3s, box-shadow 0.3s;
+            animation: fadeUp 0.45s ease both;
+        }
+        a.card:hover {
+            transform: translateY(-4px); border-color: rgba(6, 182, 212, 0.45);
+            box-shadow: 0 14px 35px -12px rgba(6, 182, 212, 0.25);
+        }
+        a.card:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+        .card.off { opacity: 0.6; cursor: default; }
+        @keyframes fadeUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+
+        .card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+        .code {
+            font-family: ui-monospace, Consolas, monospace; font-size: 0.75rem; font-weight: 600;
+            padding: 4px 9px; border-radius: 8px; background: rgba(99, 102, 241, 0.15);
+            color: #a5b4fc; border: 1px solid rgba(99, 102, 241, 0.3);
+        }
+        .status { display: inline-flex; align-items: center; gap: 6px; font-size: 0.72rem; font-weight: 500; padding: 4px 10px; border-radius: 999px; }
+        .status i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+        .status.publicado { color: var(--green); background: rgba(52, 211, 153, 0.1); border: 1px solid rgba(52, 211, 153, 0.25); }
+        .status.desarrollo { color: var(--amber); background: rgba(251, 191, 36, 0.1); border: 1px solid rgba(251, 191, 36, 0.25); }
+        .status.desarrollo i { animation: blink 1.6s infinite; }
+        .status.idea { color: var(--muted); background: rgba(148, 163, 184, 0.1); border: 1px solid rgba(148, 163, 184, 0.2); }
+        @keyframes blink { 50% { opacity: 0.3; } }
+
+        .card h3 { font-family: 'Space Grotesk', sans-serif; font-size: 1.2rem; line-height: 1.25; }
+        a.card:hover h3 { color: #67e8f9; }
+        .card p { color: var(--muted); font-size: 0.88rem; line-height: 1.55; flex: 1; }
+
+        .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+        .tag { font-family: ui-monospace, Consolas, monospace; font-size: 0.7rem; padding: 3px 8px; border-radius: 6px; background: rgba(30, 41, 59, 0.9); color: #cbd5e1; }
+
+        .card-foot {
+            display: flex; justify-content: space-between; align-items: center; gap: 10px;
+            padding-top: 12px; border-top: 1px solid rgba(51, 65, 85, 0.6); font-size: 0.78rem; color: var(--dim);
+        }
+        .author { display: flex; align-items: center; gap: 8px; color: #cbd5e1; }
+        .avatar {
+            width: 26px; height: 26px; border-radius: 8px; font-size: 0.68rem; font-weight: 700;
+            display: flex; align-items: center; justify-content: center; color: #020617;
+            background: linear-gradient(135deg, var(--cyan), var(--indigo));
+        }
+        .open { display: inline-flex; align-items: center; gap: 5px; color: var(--cyan); font-weight: 600; }
+        .open svg { width: 14px; height: 14px; }
+
+        .health { position: absolute; top: 12px; right: 12px; width: 8px; height: 8px; border-radius: 50%; display: none; }
+        .health.ok { display: block; background: var(--green); box-shadow: 0 0 8px var(--green); }
+        .health.down { display: block; background: var(--rose); box-shadow: 0 0 8px var(--rose); }
+        .card-top { padding-right: 14px; }
+
+        .empty {
+            grid-column: 1 / -1; text-align: center; padding: 50px 20px; color: var(--muted);
+            border: 1px dashed #334155; border-radius: var(--radius);
+        }
+
+        /* ---------- Cómo agregar ---------- */
+        .howto {
+            margin-top: 48px; padding: 26px; border-radius: var(--radius);
+            background: var(--card); border: 1px solid var(--line);
+        }
+        .howto h3 { font-family: 'Space Grotesk', sans-serif; margin-bottom: 10px; }
+        .howto ol { padding-left: 20px; color: var(--muted); font-size: 0.9rem; line-height: 1.8; }
+        .howto code { font-family: ui-monospace, Consolas, monospace; font-size: 0.82rem; color: #67e8f9; }
+
+        footer { border-top: 1px solid var(--line); padding: 26px 0; color: var(--dim); font-size: 0.82rem; position: relative; z-index: 1; }
+        footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; }
+
+        @media (max-width: 720px) {
+            .nav-links { display: none; }
+            .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .hero { padding-top: 44px; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before { animation: none !important; transition: none !important; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="orb a"></div>
+    <div class="orb b"></div>
+
+    <!-- NAVEGACIÓN -->
+    <header class="nav">
+        <div class="wrap">
+            <a href="#" class="brand">
+                <div class="logo"><span>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+                        <polyline points="2 17 12 22 22 17"></polyline>
+                        <polyline points="2 12 12 17 22 12"></polyline>
+                    </svg>
+                </span></div>
+                <div>
+                    <div class="brand-name">RBT <em>Digital Space</em></div>
+                    <div class="brand-sub">Hub de Innovación</div>
+                </div>
+            </a>
+            <nav class="nav-links">
+                <a href="#proyectos">Proyectos</a>
+                <a href="#agregar">Cómo agregar</a>
+            </nav>
+        </div>
+    </header>
+
+    <!-- HERO -->
+    <section class="hero">
+        <canvas id="network"></canvas>
+        <div class="wrap">
+            <span class="pill"><span class="dot"></span> Hub de Innovación y Tecnología Web</span>
+            <h1>Todos nuestros <span class="grad">pilotos</span> en un solo lugar.</h1>
+            <p class="lead">
+                Aprendemos construyendo proyectos web reales. Cada piloto vive en su propia carpeta
+                y desde aquí se abre con un clic.
+            </p>
+
+            <div class="metrics">
+                <div class="metric"><b id="m-total">0</b><span>Proyectos</span></div>
+                <div class="metric"><b id="m-pub" style="color: var(--green);">0</b><span>Publicados</span></div>
+                <div class="metric"><b id="m-dev" style="color: var(--amber);">0</b><span>En desarrollo</span></div>
+                <div class="metric"><b id="m-autores" style="color: #a5b4fc;">0</b><span>Integrantes</span></div>
+            </div>
+        </div>
+    </section>
+
+    <!-- PORTAL DE PROYECTOS -->
+    <main class="section" id="proyectos">
+        <div class="wrap">
+            <div class="section-head">
+                <div>
+                    <div class="eyebrow">Laboratorio</div>
+                    <h2>Proyectos y pilotos</h2>
+                </div>
+            </div>
+
+            <div class="toolbar">
+                <label class="search">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><path d="M21 21l-4.3-4.3"></path></svg>
+                    <input type="search" id="search" placeholder="Buscar por nombre, código, autor o etiqueta…" autocomplete="off">
+                    <kbd>/</kbd>
+                </label>
+                <select class="sort" id="sort" aria-label="Ordenar">
+                    <option value="recientes">Más recientes</option>
+                    <option value="antiguos">Más antiguos</option>
+                    <option value="codigo">Por código</option>
+                    <option value="nombre">Por nombre</option>
+                </select>
+            </div>
+
+            <div class="toolbar">
+                <div class="chips" id="cat-chips" aria-label="Filtrar por categoría"></div>
+            </div>
+            <div class="toolbar">
+                <div class="chips" id="status-chips" aria-label="Filtrar por estado"></div>
+            </div>
+
+            <div class="grid" id="grid"></div>
+
+            <!-- Guía rápida -->
+            <div class="howto" id="agregar">
+                <h3>Cómo agregar un proyecto nuevo</h3>
+                <ol>
+                    <li>Sube el proyecto a su propia carpeta junto a este archivo, por ejemplo <code>/skill-check/</code>.</li>
+                    <li>Abre este <code>index.html</code> y busca la lista <code>PROYECTOS</code> al inicio del script.</li>
+                    <li>Copia un bloque <code>{ ... }</code>, cambia sus datos y guarda. El portal se actualiza solo.</li>
+                    <li>Usa el estado <code>"idea"</code> mientras no tenga URL; la tarjeta aparece sin enlace.</li>
+                </ol>
+            </div>
+        </div>
+    </main>
+
+    <footer>
+        <div class="wrap">
+            <span>© <span id="year"></span> RBT Digital Space · Hub de Innovación</span>
+            <span id="updated"></span>
+        </div>
+    </footer>
+
+    <script>
+    /* =====================================================================
+       LISTA DE PROYECTOS — EDITA SOLO ESTA PARTE
+       ---------------------------------------------------------------------
+       codigo:      identificador del piloto (P001, P002…), el mismo prefijo
+                    que usan sus tablas en la base de datos (p001_…)
+       nombre:      nombre visible
+       descripcion: una o dos líneas
+       url:         carpeta del proyecto ("skill-check/") o URL completa
+       autor:       nombre del integrante
+       categoria:   juegos | herramientas | sistemas | ia | experimentos
+       estado:      publicado | desarrollo | idea
+       fecha:       "AAAA-MM-DD" (fecha de publicación o último cambio)
+       tags:        etiquetas cortas
+       ===================================================================== */
+    const PROYECTOS = [
+        {
+            codigo: 'P001',
+            nombre: 'Historial de apuntes',
+            descripcion: 'Apuntes con imagen y audio, historial vertical y control de velocidad de reproducción.',
+            url: 'https://dev.rbtdigitalspace.com/historial-apuntes/',
+            autor: 'Eduardo',
+            categoria: 'sistemas',
+            estado: 'publicado',
+            fecha: '2026-11-22',
+            tags: ['PHP', 'MySQL', 'Audio']
+        },
+        {
+            codigo: 'P002',
+            nombre: 'Skill Check v2',
+            descripcion: 'Juego de reflejos con detección de dispositivo, teclas configurables y modo depuración.',
+            url: 'skill-check/',
+            autor: 'Eduardo',
+            categoria: 'juegos',
+            estado: 'desarrollo',
+            fecha: '2026-11-26',
+            tags: ['JavaScript', 'Canvas', 'Módulos']
+        },
+        {
+            codigo: 'P003',
+            nombre: 'Catálogo de videos',
+            descripcion: 'Guarda enlaces de videos por plataforma y genera el código de descarga para Google Colab.',
+            url: 'catalogo-videos/',
+            autor: 'Eduardo',
+            categoria: 'herramientas',
+            estado: 'desarrollo',
+            fecha: '2026-11-24',
+            tags: ['JavaScript', 'Python', 'Colab']
+        },
+        {
+            codigo: 'P004',
+            nombre: 'Orientación vocacional',
+            descripcion: 'Conversación con IA que sugiere carreras según intereses, sin parecer un test largo.',
+            url: '',
+            autor: 'Por asignar',
+            categoria: 'ia',
+            estado: 'idea',
+            fecha: '2026-11-28',
+            tags: ['PHP', 'API de IA', 'RIASEC']
+        }
+    ];
+    /* ===================== FIN DE LA LISTA ===================== */
+
+    const CATEGORIAS = {
+        todas: 'Todas', juegos: 'Juegos', herramientas: 'Herramientas',
+        sistemas: 'Sistemas', ia: 'Inteligencia artificial', experimentos: 'Experimentos'
+    };
+    const ESTADOS = { todos: 'Todos los estados', publicado: 'Publicado', desarrollo: 'En desarrollo', idea: 'Idea' };
+
+    const $ = id => document.getElementById(id);
+    const filtro = { texto: '', categoria: 'todas', estado: 'todos', orden: 'recientes' };
+
+    function iniciales(nombre) {
+        return (nombre || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0].toUpperCase()).join('');
+    }
+
+    function formatoFecha(iso) {
+        const d = new Date(iso + 'T00:00:00');
+        return isNaN(d) ? '' : d.toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' });
+    }
+
+    function normalizar(t) {
+        return (t || '').toString().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    }
+
+    function crear(tag, clase, texto) {
+        const e = document.createElement(tag);
+        if (clase) e.className = clase;
+        if (texto !== undefined) e.textContent = texto;
+        return e;
+    }
+
+    function tarjeta(p, i) {
+        const activa = p.estado !== 'idea' && p.url;
+        const card = crear(activa ? 'a' : 'div', 'card' + (activa ? '' : ' off'));
+        card.style.animationDelay = Math.min(i * 40, 400) + 'ms';
+        if (activa) {
+            card.href = p.url;
+            card.target = '_blank';              // abre en una pestaña nueva
+            card.rel = 'noopener noreferrer';
+            card.title = 'Abrir ' + p.nombre + ' en una pestaña nueva';
+        }
+
+        const salud = crear('span', 'health');
+        salud.dataset.url = activa ? p.url : '';
+        card.appendChild(salud);
+
+        const top = crear('div', 'card-top');
+        top.appendChild(crear('span', 'code', p.codigo));
+        const st = crear('span', 'status ' + p.estado);
+        st.appendChild(crear('i'));
+        st.appendChild(document.createTextNode(ESTADOS[p.estado] || p.estado));
+        top.appendChild(st);
+        card.appendChild(top);
+
+        card.appendChild(crear('h3', '', p.nombre));
+        card.appendChild(crear('p', '', p.descripcion));
+
+        if (p.tags && p.tags.length) {
+            const tags = crear('div', 'tags');
+            p.tags.forEach(t => tags.appendChild(crear('span', 'tag', t)));
+            card.appendChild(tags);
+        }
+
+        const foot = crear('div', 'card-foot');
+        const autor = crear('span', 'author');
+        autor.appendChild(crear('span', 'avatar', iniciales(p.autor)));
+        autor.appendChild(crear('span', '', p.autor));
+        foot.appendChild(autor);
+
+        if (activa) {
+            const abrir = crear('span', 'open', 'Abrir');
+            abrir.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1h5"/></svg>');
+            foot.appendChild(abrir);
+        } else {
+            foot.appendChild(crear('span', '', 'Próximamente'));
+        }
+        foot.title = formatoFecha(p.fecha);
+        card.appendChild(foot);
+        return card;
+    }
+
+    function render() {
+        const q = normalizar(filtro.texto);
+        let lista = PROYECTOS.filter(p => {
+            if (filtro.categoria !== 'todas' && p.categoria !== filtro.categoria) return false;
+            if (filtro.estado !== 'todos' && p.estado !== filtro.estado) return false;
+            if (!q) return true;
+            const texto = normalizar([p.codigo, p.nombre, p.descripcion, p.autor, (p.tags || []).join(' ')].join(' '));
+            return texto.includes(q);
+        });
+
+        const orden = {
+            recientes: (a, b) => (b.fecha || '').localeCompare(a.fecha || ''),
+            antiguos:  (a, b) => (a.fecha || '').localeCompare(b.fecha || ''),
+            codigo:    (a, b) => a.codigo.localeCompare(b.codigo),
+            nombre:    (a, b) => a.nombre.localeCompare(b.nombre, 'es')
+        };
+        lista.sort(orden[filtro.orden]);
+
+        const grid = $('grid');
+        grid.innerHTML = '';
+        if (!lista.length) {
+            grid.appendChild(crear('div', 'empty', 'No hay proyectos que coincidan con la búsqueda.'));
+            return;
+        }
+        lista.forEach((p, i) => grid.appendChild(tarjeta(p, i)));
+        verificarEnlaces();
+    }
+
+    function chips(contenedorId, opciones, clave) {
+        const cont = $(contenedorId);
+        // Solo mostrar categorías que tengan proyectos (además de "todas")
+        const usadas = new Set(PROYECTOS.map(p => p[clave]));
+        Object.entries(opciones).forEach(([valor, etiqueta]) => {
+            const esTodo = valor === 'todas' || valor === 'todos';
+            if (!esTodo && !usadas.has(valor)) return;
+            const n = esTodo ? PROYECTOS.length : PROYECTOS.filter(p => p[clave] === valor).length;
+            const b = crear('button', 'chip' + (filtro[clave] === valor ? ' active' : ''), `${etiqueta} (${n})`);
+            b.type = 'button';
+            b.addEventListener('click', () => {
+                filtro[clave] = valor;
+                cont.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+                b.classList.add('active');
+                render();
+            });
+            cont.appendChild(b);
+        });
+    }
+
+    function metricas() {
+        $('m-total').textContent = PROYECTOS.length;
+        $('m-pub').textContent = PROYECTOS.filter(p => p.estado === 'publicado').length;
+        $('m-dev').textContent = PROYECTOS.filter(p => p.estado === 'desarrollo').length;
+        $('m-autores').textContent = new Set(PROYECTOS.map(p => p.autor).filter(a => a && a !== 'Por asignar')).size;
+        const ultima = PROYECTOS.map(p => p.fecha).filter(Boolean).sort().pop();
+        if (ultima) $('updated').textContent = 'Última actualización: ' + formatoFecha(ultima);
+    }
+
+    // Punto verde/rojo: revisa si cada carpeta responde (solo funciona ya publicado en el hosting)
+    const cacheSalud = {};
+    function verificarEnlaces() {
+        if (!location.protocol.startsWith('http')) return;
+        document.querySelectorAll('.health').forEach(punto => {
+            const url = punto.dataset.url;
+            if (!url) return;
+            const destino = new URL(url, location.href);
+            if (destino.origin !== location.origin) return;   // otros dominios: no se puede verificar
+            const pintar = ok => { punto.className = 'health ' + (ok ? 'ok' : 'down'); punto.title = ok ? 'En línea' : 'No responde'; };
+            if (url in cacheSalud) return pintar(cacheSalud[url]);
+            fetch(destino.href, { method: 'HEAD', cache: 'no-store' })
+                .then(r => { cacheSalud[url] = r.ok; pintar(r.ok); })
+                .catch(() => { cacheSalud[url] = false; pintar(false); });
+        });
+    }
+
+    // Eventos de búsqueda y orden
+    $('search').addEventListener('input', e => { filtro.texto = e.target.value; render(); });
+    $('sort').addEventListener('change', e => { filtro.orden = e.target.value; render(); });
+    document.addEventListener('keydown', e => {
+        if (e.key === '/' && document.activeElement !== $('search')) { e.preventDefault(); $('search').focus(); }
+        if (e.key === 'Escape' && document.activeElement === $('search')) { $('search').value = ''; filtro.texto = ''; render(); }
+    });
+
+    $('year').textContent = new Date().getFullYear();
+    chips('cat-chips', CATEGORIAS, 'categoria');
+    chips('status-chips', ESTADOS, 'estado');
+    metricas();
+    render();
+
+    /* ---------- Fondo: red de nodos (decorativo) ---------- */
+    (() => {
+        const canvas = $('network');
+        const ctx = canvas.getContext('2d');
+        const hero = canvas.parentElement;
+        const mouse = { x: null, y: null, r: 150 };
+        let w, h, nodos = [];
+        const reducir = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+        function ajustar() {
+            const dpr = window.devicePixelRatio || 1;
+            w = hero.offsetWidth; h = hero.offsetHeight;
+            canvas.width = w * dpr; canvas.height = h * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            const n = Math.min(Math.floor(w * h / 16000), 70);
+            const colores = ['#06b6d4', '#6366f1', '#8b5cf6'];
+            nodos = Array.from({ length: n }, () => ({
+                x: Math.random() * w, y: Math.random() * h,
+                vx: (Math.random() - 0.5) * 0.5, vy: (Math.random() - 0.5) * 0.5,
+                r: Math.random() * 2 + 1.2, c: colores[Math.floor(Math.random() * 3)]
+            }));
+        }
+
+        function cuadro() {
+            ctx.clearRect(0, 0, w, h);
+            for (let i = 0; i < nodos.length; i++) {
+                const a = nodos[i];
+                if (!reducir) {
+                    a.x += a.vx; a.y += a.vy;
+                    if (a.x < 0 || a.x > w) a.vx *= -1;
+                    if (a.y < 0 || a.y > h) a.vy *= -1;
+                }
+                ctx.beginPath(); ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2); ctx.fillStyle = a.c; ctx.fill();
+                for (let j = i + 1; j < nodos.length; j++) {
+                    const b = nodos[j], d = Math.hypot(a.x - b.x, a.y - b.y);
+                    if (d < 130) {
+                        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+                        ctx.strokeStyle = `rgba(99,102,241,${(1 - d / 130) * 0.3})`; ctx.lineWidth = 1; ctx.stroke();
+                    }
+                }
+                if (mouse.x !== null) {
+                    const d = Math.hypot(a.x - mouse.x, a.y - mouse.y);
+                    if (d < mouse.r) {
+                        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(mouse.x, mouse.y);
+                        ctx.strokeStyle = `rgba(6,182,212,${(1 - d / mouse.r) * 0.6})`; ctx.lineWidth = 1.1; ctx.stroke();
+                    }
+                }
+            }
+            requestAnimationFrame(cuadro);
+        }
+
+        hero.addEventListener('mousemove', e => {
+            const r = canvas.getBoundingClientRect();
+            mouse.x = e.clientX - r.left; mouse.y = e.clientY - r.top;
+        });
+        hero.addEventListener('mouseleave', () => { mouse.x = mouse.y = null; });
+        let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(ajustar, 150); });
+        ajustar(); cuadro();
+    })();
+    </script>
+</body>
+</html>
