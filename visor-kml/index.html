@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Visor KML — Manzanas</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: system-ui, sans-serif; display: flex; flex-direction: column; height: 100vh; }
+
+#toolbar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 14px;
+  background: #1a1a2e; color: #c0c8f8;
+  flex-shrink: 0; flex-wrap: wrap;
+}
+#toolbar .title { font-size: 13px; font-weight: 600; color: #a0a8f0; }
+.sep { width: 1px; height: 24px; background: #3a3a6a; }
+.tb-btn {
+  padding: 5px 11px; border-radius: 5px;
+  border: 1px solid #3a3a6a; background: #1e1e3e;
+  color: #c0c8f8; font-size: 11px; cursor: pointer;
+}
+.tb-btn:hover { background: #2a2a5a; }
+.tb-btn.success { border-color: #2a6a3a; color: #80f0a0; }
+.tb-btn.success:hover { background: #1a4a2a; }
+
+#map { flex: 1; }
+
+#info-panel {
+  position: absolute; bottom: 30px; right: 10px;
+  background: rgba(22,22,50,0.92);
+  border: 1px solid #3a3a6a;
+  border-radius: 8px; padding: 10px 14px;
+  font-size: 11px; color: #c0c8f8;
+  z-index: 1000; min-width: 180px;
+  display: none;
+}
+#info-panel .inf-name { font-size: 13px; font-weight: 600; color: #a0a8f0; margin-bottom: 6px; }
+#info-panel .inf-row  { display: flex; justify-content: space-between; gap: 12px; color: #8888bb; margin-top: 2px; }
+#info-panel .inf-val  { color: #e0e0f0; }
+
+#statusbar {
+  padding: 3px 12px; background: #16213e;
+  border-top: 1px solid #2a2a4a;
+  font-size: 10px; color: #5050a0;
+  display: flex; gap: 14px; flex-shrink: 0;
+}
+#file-input { display: none; }
+</style>
+</head>
+<body>
+
+<div id="toolbar">
+  <span class="title">🗺 Visor de Manzanas</span>
+  <div class="sep"></div>
+  <button class="tb-btn" onclick="document.getElementById('file-input').click()">📂 Cargar KML</button>
+  <input type="file" id="file-input" accept=".kml" onchange="loadFile(event)">
+  <button class="tb-btn" onclick="fitAll()">⊙ Ajustar vista</button>
+  <div class="sep"></div>
+  <button class="tb-btn success" onclick="exportJSON()">⬇ Exportar JSON</button>
+  <span id="tb-count" style="font-size:11px;color:#6060a0;margin-left:4px;">0 polígonos</span>
+</div>
+
+<div style="position:relative;flex:1;display:flex;flex-direction:column;">
+  <div id="map"></div>
+  <div id="info-panel">
+    <div class="inf-name" id="inf-name">—</div>
+    <div class="inf-row"><span>Vértices</span><span class="inf-val" id="inf-verts">—</span></div>
+    <div class="inf-row"><span>Centro</span><span class="inf-val" id="inf-center">—</span></div>
+  </div>
+</div>
+
+<div id="statusbar">
+  <span id="st-hover">Hover: —</span>
+  <span id="st-zoom">Zoom: —</span>
+  <span id="st-polys">Polígonos cargados: 0</span>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+
+const map = L.map('map', { zoomControl: true });
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© OpenStreetMap contributors',
+  maxZoom: 20
+}).addTo(map);
+
+map.on('mousemove', e => {
+  document.getElementById('st-hover').textContent =
+    'Lat: ' + e.latlng.lat.toFixed(6) + '  Lng: ' + e.latlng.lng.toFixed(6);
+});
+map.on('zoomend', () => {
+  document.getElementById('st-zoom').textContent = 'Zoom: ' + map.getZoom();
+});
+
+let polygons = [];
+const layerGroup = L.layerGroup().addTo(map);
+const COLORS = ['#4455ee','#22aa66','#dd4433','#ddaa22','#9944cc','#22aaaa','#ee5588','#88cc22'];
+let colorIdx = 0;
+
+const KML_EJEMPLO = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <Folder>
+      <Placemark>
+        <name>Manzana 1</name>
+        <Polygon><outerBoundaryIs><LinearRing><coordinates>
+          -76.9790945,-12.1497576,0
+          -76.9787244,-12.1499123,0
+          -76.9783355,-12.1486878,0
+          -76.9787297,-12.1485724,0
+          -76.9790945,-12.1497576,0
+        </coordinates></LinearRing></outerBoundaryIs></Polygon>
+      </Placemark>
+      <Placemark>
+        <name>Manzana 2</name>
+        <Polygon><outerBoundaryIs><LinearRing><coordinates>
+          -76.9782633,-12.148704,0
+          -76.978392,-12.1490711,0
+          -76.9762356,-12.1496532,0
+          -76.9761444,-12.1493071,0
+          -76.9782633,-12.148704,0
+        </coordinates></LinearRing></outerBoundaryIs></Polygon>
+      </Placemark>
+    </Folder>
+  </Document>
+</kml>`;
+
+function parseKML(kmlText) {
+  const parser  = new DOMParser();
+  const xmlDoc  = parser.parseFromString(kmlText, 'text/xml');
+  const marks   = xmlDoc.getElementsByTagName('Placemark');
+  const results = [];
+
+  Array.from(marks).forEach(pm => {
+    const nameEl = pm.getElementsByTagName('name')[0];
+    const name   = nameEl ? nameEl.textContent.trim() : 'Sin nombre';
+    const polys  = pm.getElementsByTagName('Polygon');
+
+    Array.from(polys).forEach(poly => {
+      const coordEl = poly.getElementsByTagName('coordinates')[0];
+      if (!coordEl) return;
+
+      const raw     = coordEl.textContent.trim().split(/\s+/);
+      const latlngs = [];
+      raw.forEach(pt => {
+        const parts = pt.split(',');
+        if (parts.length >= 2) {
+          const lng = parseFloat(parts[0]);
+          const lat = parseFloat(parts[1]);
+          if (!isNaN(lat) && !isNaN(lng)) latlngs.push([lat, lng]);
+        }
+      });
+
+      // Quitar último punto si cierra igual al primero
+      if (latlngs.length > 1) {
+        const f = latlngs[0], l = latlngs[latlngs.length - 1];
+        if (f[0] === l[0] && f[1] === l[1]) latlngs.pop();
+      }
+
+      if (latlngs.length >= 3) results.push({ name, latlngs });
+    });
+  });
+
+  return results;
+}
+
+function renderPolygons(parsed, append) {
+  if (!append) { layerGroup.clearLayers(); polygons = []; colorIdx = 0; }
+
+  parsed.forEach(p => {
+    const color = COLORS[colorIdx % COLORS.length];
+    colorIdx++;
+
+    const layer = L.polygon(p.latlngs, {
+      color, weight: 2,
+      fillColor: color, fillOpacity: 0.15, opacity: 0.9
+    });
+
+    layer.on('mouseover', function() { this.setStyle({ fillOpacity: 0.35, weight: 3 }); });
+    layer.on('mouseout',  function() { this.setStyle({ fillOpacity: 0.15, weight: 2 }); });
+    layer.on('click',     function() { showInfo(p, this); });
+    layer.bindTooltip(p.name, { sticky: true });
+    layer.addTo(layerGroup);
+    polygons.push({ ...p, layer, color });
+  });
+
+  updateCount();
+}
+
+function showInfo(p, layer) {
+  const center = layer.getBounds().getCenter();
+  document.getElementById('inf-name').textContent   = p.name;
+  document.getElementById('inf-verts').textContent  = p.latlngs.length + ' vértices';
+  document.getElementById('inf-center').textContent =
+    center.lat.toFixed(6) + ', ' + center.lng.toFixed(6);
+  document.getElementById('info-panel').style.display = 'block';
+}
+
+function fitAll() {
+  if (!polygons.length) return;
+  const group = L.featureGroup(polygons.map(p => p.layer));
+  map.fitBounds(group.getBounds(), { padding: [30, 30] });
+}
+
+function updateCount() {
+  const n = polygons.length;
+  document.getElementById('tb-count').textContent = n + ' polígono' + (n !== 1 ? 's' : '');
+  document.getElementById('st-polys').textContent = 'Polígonos cargados: ' + n;
+}
+
+function loadFile(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    const parsed = parseKML(e.target.result);
+    if (!parsed.length) { alert('No se encontraron polígonos en el archivo.'); return; }
+    renderPolygons(parsed, false);
+    fitAll();
+  };
+  reader.readAsText(file);
+  event.target.value = '';
+}
+
+function exportJSON() {
+  if (!polygons.length) { alert('No hay polígonos cargados.'); return; }
+  const data = {
+    version: '1.0',
+    exportedAt: new Date().toISOString(),
+    polygons: polygons.map((p, i) => ({
+      index: i, name: p.name,
+      vertices: p.latlngs.map((ll, vi) => ({ index: vi, lat: ll[0], lng: ll[1] }))
+    }))
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href = url; a.download = 'manzanas_' + Date.now() + '.json'; a.click();
+  URL.revokeObjectURL(url);
+}
+
+// Init
+const parsed = parseKML(KML_EJEMPLO);
+renderPolygons(parsed, false);
+fitAll();
+
+</script>
+</body>
+</html>
