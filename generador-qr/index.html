@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Generador de QR | RBT Digital Space</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+    <!-- Librería que calcula el código QR (el dibujo lo hacemos nosotros) -->
+    <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+
+    <style>
+        :root {
+            --bg: #090d16;
+            --card: rgba(15, 22, 38, 0.8);
+            --line: rgba(255, 255, 255, 0.08);
+            --text: #f1f5f9;
+            --muted: #94a3b8;
+            --dim: #64748b;
+            --cyan: #06b6d4;
+            --indigo: #6366f1;
+            --rose: #fb7185;
+            --green: #34d399;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: 'Inter', system-ui, sans-serif;
+            background: radial-gradient(circle at 15% 0%, rgba(6, 182, 212, 0.12), transparent 40%),
+                        radial-gradient(circle at 100% 60%, rgba(139, 92, 246, 0.12), transparent 45%),
+                        var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            padding: 24px 16px 40px;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .wrap { max-width: 920px; margin: 0 auto; }
+
+        header { margin-bottom: 24px; }
+        .back { display: inline-block; color: var(--muted); text-decoration: none; font-size: 0.85rem; margin-bottom: 14px; }
+        .back:hover { color: var(--cyan); }
+        h1 { font-family: 'Space Grotesk', sans-serif; font-size: clamp(1.7rem, 4vw, 2.4rem); line-height: 1.15; }
+        h1 span {
+            background: linear-gradient(135deg, var(--cyan), var(--indigo));
+            -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+        }
+        .lead { color: var(--muted); margin-top: 8px; line-height: 1.6; }
+
+        .layout { display: grid; gap: 18px; }
+        @media (min-width: 760px) { .layout { grid-template-columns: 1fr 1fr; align-items: start; } }
+
+        .panel {
+            background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 20px;
+            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+        }
+
+        label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 8px; }
+        .hint { font-size: 0.78rem; color: var(--dim); margin-top: 6px; line-height: 1.5; }
+
+        input[type="text"], select {
+            width: 100%; font: inherit; font-size: 1rem; color: var(--text);
+            background: rgba(2, 6, 23, 0.7); border: 1px solid #334155; border-radius: 12px; padding: 12px 14px; outline: none;
+        }
+        input[type="text"]:focus, select:focus { border-color: var(--cyan); }
+
+        .field { margin-bottom: 18px; }
+        .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+        .btn {
+            width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+            padding: 13px 16px; border-radius: 12px; border: 1px solid transparent; cursor: pointer;
+            font: inherit; font-weight: 600; font-size: 0.95rem; transition: filter 0.2s, background 0.2s, opacity 0.2s;
+        }
+        .btn svg { width: 17px; height: 17px; }
+        .btn.primary { color: #fff; background: linear-gradient(135deg, var(--cyan), var(--indigo)); }
+        .btn.primary:hover { filter: brightness(1.1); }
+        .btn.ghost { color: var(--text); background: rgba(30, 41, 59, 0.7); border-color: #334155; }
+        .btn.ghost:hover { background: rgba(51, 65, 85, 0.7); }
+        .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+        .error { color: var(--rose); font-size: 0.85rem; margin-top: 10px; min-height: 1.2em; }
+
+        /* Resultado */
+        .result { display: flex; flex-direction: column; align-items: center; text-align: center; }
+        .qr-box {
+            width: 100%; max-width: 320px; aspect-ratio: 1; border-radius: 16px;
+            background: #fff; display: flex; align-items: center; justify-content: center; overflow: hidden;
+            box-shadow: 0 16px 40px -18px rgba(6, 182, 212, 0.45);
+        }
+        .qr-box canvas { width: 100%; height: 100%; image-rendering: pixelated; display: block; }
+        .placeholder { color: #94a3b8; font-size: 0.9rem; padding: 24px; }
+
+        .meta {
+            display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 14px 0;
+            font-size: 0.75rem; color: var(--muted);
+        }
+        .meta span { background: rgba(30, 41, 59, 0.8); border-radius: 999px; padding: 4px 10px; }
+        .content-preview {
+            font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem; color: var(--cyan);
+            word-break: break-all; margin-bottom: 14px; max-width: 320px;
+        }
+        .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; max-width: 320px; }
+
+        footer { text-align: center; color: var(--dim); font-size: 0.78rem; margin-top: 28px; line-height: 1.7; }
+    </style>
+</head>
+<body>
+    <div class="wrap">
+        <header>
+            <a class="back" href="../">← Volver al portafolio</a>
+            <h1>Generador de <span>códigos QR</span></h1>
+            <p class="lead">Escribe una dirección web o un texto, genera su QR y descárgalo como imagen.</p>
+        </header>
+
+        <div class="layout">
+            <!-- Formulario -->
+            <form class="panel" id="form" autocomplete="off">
+                <div class="field">
+                    <label for="texto">URL o texto</label>
+                    <input type="text" id="texto" placeholder="https://www.ejemplo.com" maxlength="1200">
+                    <p class="hint"><span id="contador">0</span> caracteres. Mientras más corto, menos cuadritos y más fácil de escanear.</p>
+                </div>
+
+                <div class="row field">
+                    <div>
+                        <label for="nivel">Corrección de errores</label>
+                        <select id="nivel">
+                            <option value="L">L · Mínima</option>
+                            <option value="M" selected>M · Recomendada</option>
+                            <option value="Q">Q · Impresos</option>
+                            <option value="H">H · Máxima</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="tamano">Tamaño de descarga</label>
+                        <select id="tamano">
+                            <option value="512">512 px</option>
+                            <option value="1024" selected>1024 px</option>
+                            <option value="2048">2048 px</option>
+                        </select>
+                    </div>
+                </div>
+                <p class="hint" style="margin-top: -8px; margin-bottom: 18px;">
+                    Más corrección = más cuadritos, pero el QR se sigue leyendo aunque esté sucio, doblado o algo lo tape.
+                </p>
+
+                <button type="submit" class="btn primary">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/></svg>
+                    Generar QR
+                </button>
+                <p class="error" id="error"></p>
+            </form>
+
+            <!-- Resultado -->
+            <section class="panel result" aria-live="polite">
+                <div class="qr-box" id="qr-box">
+                    <p class="placeholder">Tu código QR aparecerá aquí.</p>
+                </div>
+                <div class="meta" id="meta" hidden></div>
+                <p class="content-preview" id="contenido" hidden></p>
+                <div class="actions">
+                    <button type="button" class="btn primary" id="descargar" disabled>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+                        Descargar
+                    </button>
+                    <button type="button" class="btn ghost" id="limpiar">Limpiar</button>
+                </div>
+            </section>
+        </div>
+
+        <footer>
+            RBT Digital Space · Hub de Innovación<br>
+            Una iniciativa de <strong>RBT Digital Solutions E.I.R.L.</strong>
+        </footer>
+    </div>
+
+    <script>
+    const $ = id => document.getElementById(id);
+    const MARGEN = 4;          // cuadros blancos alrededor (los lectores lo necesitan)
+    let ultimo = null;         // último QR generado, para descargarlo
+
+    // Permite acentos y ñ dentro del QR
+    if (window.qrcode && qrcode.stringToBytesFuncs) {
+        qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
+    }
+
+    /** Calcula la matriz del QR (verdadero = cuadro negro) */
+    function crearMatriz(texto, nivel) {
+        const qr = qrcode(0, nivel);   // 0 = elige el tamaño mínimo automáticamente
+        qr.addData(texto, 'Byte');
+        qr.make();
+        const n = qr.getModuleCount();
+        const matriz = [];
+        for (let f = 0; f < n; f++) {
+            const fila = [];
+            for (let c = 0; c < n; c++) fila.push(qr.isDark(f, c));
+            matriz.push(fila);
+        }
+        return matriz;
+    }
+
+    /** Dibuja la matriz en un canvas del tamaño indicado */
+    function dibujar(matriz, tamano) {
+        const n = matriz.length + MARGEN * 2;
+        const celda = Math.floor(tamano / n);
+        const lado = celda * n;
+        const canvas = document.createElement('canvas');
+        canvas.width = lado;
+        canvas.height = lado;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, lado, lado);
+        ctx.fillStyle = '#000000';
+        matriz.forEach((fila, f) => fila.forEach((oscuro, c) => {
+            if (oscuro) ctx.fillRect((c + MARGEN) * celda, (f + MARGEN) * celda, celda, celda);
+        }));
+        return canvas;
+    }
+
+    function mostrarError(texto) {
+        $('error').textContent = texto;
+    }
+
+    function generar() {
+        mostrarError('');
+        const texto = $('texto').value.trim();
+        const nivel = $('nivel').value;
+
+        if (!texto) {
+            mostrarError('Escribe una URL o un texto.');
+            $('texto').focus();
+            return;
+        }
+        if (!window.qrcode) {
+            mostrarError('No se pudo cargar la librería de QR. Revisa tu conexión a internet.');
+            return;
+        }
+
+        let matriz;
+        try {
+            matriz = crearMatriz(texto, nivel);
+        } catch (e) {
+            mostrarError('El texto es demasiado largo para un QR con este nivel. Acórtalo o baja la corrección.');
+            return;
+        }
+
+        ultimo = { texto, nivel, matriz };
+
+        const caja = $('qr-box');
+        caja.innerHTML = '';
+        caja.appendChild(dibujar(matriz, 640));
+
+        const n = matriz.length;
+        $('meta').innerHTML = '';
+        [`${n} × ${n} cuadros`, `Versión ${(n - 17) / 4}`, `Corrección ${nivel}`].forEach(t => {
+            const s = document.createElement('span');
+            s.textContent = t;
+            $('meta').appendChild(s);
+        });
+        $('meta').hidden = false;
+        $('contenido').textContent = texto;
+        $('contenido').hidden = false;
+        $('descargar').disabled = false;
+    }
+
+    function nombreArchivo(texto) {
+        const base = texto
+            .replace(/^https?:\/\//i, '')
+            .replace(/^www\./i, '')
+            .normalize('NFD').replace(/[̀-ͯ]/g, '')
+            .replace(/[^a-zA-Z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+            .slice(0, 40);
+        return 'qr-' + (base || 'codigo') + '.png';
+    }
+
+    function descargar() {
+        if (!ultimo) return;
+        const canvas = dibujar(ultimo.matriz, parseInt($('tamano').value, 10));
+        canvas.toBlob(blob => {
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = nombreArchivo(ultimo.texto);
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        }, 'image/png');
+    }
+
+    function limpiar() {
+        ultimo = null;
+        $('texto').value = '';
+        $('contador').textContent = '0';
+        $('qr-box').innerHTML = '<p class="placeholder">Tu código QR aparecerá aquí.</p>';
+        $('meta').hidden = true;
+        $('contenido').hidden = true;
+        $('descargar').disabled = true;
+        mostrarError('');
+        $('texto').focus();
+    }
+
+    $('form').addEventListener('submit', e => { e.preventDefault(); generar(); });
+    $('texto').addEventListener('input', () => { $('contador').textContent = $('texto').value.length; });
+    $('nivel').addEventListener('change', () => { if (ultimo) generar(); });
+    $('descargar').addEventListener('click', descargar);
+    $('limpiar').addEventListener('click', limpiar);
+    </script>
+</body>
+</html>
