@@ -155,6 +155,7 @@
         .tile h3 {
             font-family: 'Space Grotesk', sans-serif; font-size: 0.95rem; line-height: 1.25;
             display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+            min-height: 2.5em;   /* siempre dos líneas: las fechas quedan alineadas */
         }
         .tile .meta { font-size: 0.72rem; color: var(--dim); margin-top: 4px; }
 
@@ -185,9 +186,46 @@
             .sheet { border-radius: 22px; border-bottom: 1px solid var(--line); transform: translateY(20px) scale(0.98); }
         }
 
-        .sheet .thumb { aspect-ratio: 16 / 8; }
+        .sheet { position: relative; }
+        .sheet.dragging { transition: none !important; }
+        .sheet.expanded { max-width: 100%; height: 100vh; height: 100dvh; max-height: none; border-radius: 0; }
+        @media (min-width: 640px) {
+            .sheet.expanded { max-width: 920px; height: 92vh; max-height: none; border-radius: 22px; }
+        }
+
+        .sheet .thumb { aspect-ratio: 16 / 8; touch-action: none; }
+        .sheet.expanded .thumb { aspect-ratio: 16 / 5; }
+
+        .expand-btn {
+            position: absolute; top: 12px; right: 12px; z-index: 2;
+            width: 36px; height: 36px; border-radius: 10px; border: none; cursor: pointer;
+            background: rgba(2, 6, 23, 0.55); color: #fff; display: flex; align-items: center; justify-content: center;
+        }
+        .expand-btn svg { width: 18px; height: 18px; }
+        .expand-btn:hover { background: rgba(2, 6, 23, 0.75); }
+
+        .preview { margin-top: 18px; }
+        .preview-label { font-size: 0.74rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--cyan); margin-bottom: 8px; }
+        .frame-box {
+            position: relative; width: 100%; overflow: hidden; border-radius: 14px;
+            border: 1px solid #334155; background: #020617;
+        }
+        .frame-box iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; pointer-events: none; background: #fff; }
+        .frame-note { font-size: 0.75rem; color: var(--dim); margin-top: 8px; }
+
+        .code-link {
+            display: inline-flex; align-items: center; gap: 6px; min-width: 0;
+            color: var(--cyan); text-decoration: none; font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem;
+        }
+        .code-link svg { width: 15px; height: 15px; flex: none; }
+        .code-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .code-link:hover span { text-decoration: underline; }
         .sheet .thumb .initials { font-size: 2.6rem; }
-        .handle { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: 40px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.45); }
+        .handle {
+            position: absolute; top: 0; left: 50%; transform: translateX(-50%); z-index: 2;
+            width: 90px; height: 26px; border: none; background: transparent; cursor: grab;
+        }
+        .handle::before { content: ''; position: absolute; top: 9px; left: 25px; width: 40px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.55); }
         @media (min-width: 640px) { .handle { display: none; } }
 
         .sheet-body { padding: 18px 20px 20px; }
@@ -219,7 +257,8 @@
         .btn.ghost { color: var(--text); background: rgba(30, 41, 59, 0.7); border-color: #334155; }
         .btn.ghost:hover { background: rgba(51, 65, 85, 0.7); }
 
-        footer { border-top: 1px solid var(--line); padding: 22px 0; color: var(--dim); font-size: 0.8rem; position: relative; z-index: 1; }
+        footer { border-top: 1px solid var(--line); padding: 22px 0; color: var(--dim); font-size: 0.8rem; line-height: 1.7; position: relative; z-index: 1; }
+        footer strong { color: var(--muted); font-weight: 600; }
 
         @media (prefers-reduced-motion: reduce) {
             *, *::before { animation: none !important; transition: none !important; }
@@ -255,8 +294,8 @@
             <span class="pill"><span class="dot"></span> Hub de Innovación y Tecnología Web</span>
             <h1>Todos nuestros <span class="grad">pilotos</span> en un solo lugar.</h1>
             <p class="lead">
-                Aprendemos construyendo proyectos web reales. Cada piloto vive en su propia
-                carpeta y desde aquí se abre con un clic.
+                Aprendemos construyendo proyectos web reales. Te invito a recorrer mi portafolio;
+                detrás de cada desarrollo hay una idea hecha realidad.
             </p>
             <div class="summary">
                 <span><b id="total">0</b>proyectos</span>
@@ -284,20 +323,30 @@
     </main>
 
     <footer>
-        <div class="wrap">© <span id="year"></span> RBT Digital Space · Hub de Innovación</div>
+        <div class="wrap">
+            RBT Digital Space · Hub de Innovación<br>
+            Una iniciativa de <strong>RBT Digital Solutions E.I.R.L.</strong> © <span id="year"></span>
+        </div>
     </footer>
 
     <!-- VENTANA DE DETALLE -->
     <div class="backdrop" id="backdrop" aria-hidden="true">
         <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="d-title">
-            <div class="thumb" id="d-thumb"><span class="handle"></span></div>
+            <div class="thumb" id="d-thumb"></div>
+            <button type="button" class="handle" id="d-handle" aria-label="Deslizar: arriba expande, abajo cierra"></button>
+            <button type="button" class="expand-btn" id="d-expand" aria-label="Expandir">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+            </button>
             <div class="sheet-body">
                 <div class="badges" id="d-badges"></div>
                 <h2 id="d-title"></h2>
                 <p id="d-desc"></p>
                 <div class="tags" id="d-tags"></div>
                 <div class="info">
-                    <span id="d-author"></span>
+                    <a class="code-link" id="d-code" target="_blank" rel="noopener noreferrer">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 18l6-6-6-6M8 6l-6 6 6 6"/></svg>
+                        <span id="d-code-text"></span>
+                    </a>
                     <span id="d-date"></span>
                 </div>
                 <div class="actions">
@@ -307,6 +356,11 @@
                     </a>
                     <button type="button" class="btn ghost" id="d-close">Cerrar</button>
                 </div>
+                <section class="preview" id="d-preview" hidden>
+                    <div class="preview-label">Vista previa en vivo</div>
+                    <div class="frame-box" id="d-frame-box"></div>
+                    <div class="frame-note">Solo para mirar. Para usarlo, toca «Ir al proyecto».</div>
+                </section>
             </div>
         </div>
     </div>
@@ -319,6 +373,10 @@
     // Tu nombre completo: aparece debajo de "RBT Digital Space"
     const INTEGRANTE = 'Eduardo Vásquez Soria';
 
+    // Tu repositorio en GitHub: el enlace «…/proyecto» abre la carpeta de cada uno
+    const REPO = 'https://github.com/rbtdigitalspace/lab-eduardovs';
+    const RAMA = 'main';
+
     /*
      * Un bloque { ... } por proyecto. Campos:
      *   codigo       P001, P002…
@@ -328,7 +386,11 @@
      *   estado       publicado | desarrollo | idea
      *   fecha        "AAAA-MM-DD"
      *   tags         etiquetas cortas (opcional)
-     *   imagen       captura del proyecto, ej. "skill-check/captura.png" (opcional)
+     *   imagen       captura propia (opcional). Si no se indica, se busca
+     *                automáticamente "captura.png" dentro de la carpeta del proyecto.
+     *
+     * Orden: los más recientes primero. Cuando actualices un proyecto,
+     * cambia su fecha y subirá arriba solo.
      */
     const PROYECTOS = [
         {
@@ -357,6 +419,24 @@
             estado: 'desarrollo',
             fecha: '2026-11-28',
             tags: ['PHP', 'cURL', 'Colab']
+        },
+        {
+            codigo: 'P005',
+            nombre: 'Catálogo de videos',
+            descripcion: 'Guarda enlaces de videos por plataforma y genera el código para descargarlos en Google Colab.',
+            url: 'catalogo-videos/',
+            estado: 'idea',
+            fecha: '2026-11-24',
+            tags: ['JavaScript', 'Colab']
+        },
+        {
+            codigo: 'P006',
+            nombre: 'Quiz multijugador',
+            descripcion: 'Preguntas en vivo para jugar en grupo desde el celular, con ranking y métricas de uso del hosting.',
+            url: 'quiz/',
+            estado: 'idea',
+            fecha: '2026-11-23',
+            tags: ['PHP', 'MySQL', 'Tiempo real']
         },
         {
             codigo: 'P004',
@@ -404,14 +484,21 @@
         return e;
     }
 
-    /** Miniatura: la captura si existe; si no, un degradado con iniciales */
+    /** Carpeta del proyecto si la URL es relativa: "skill-check/" → "skill-check" */
+    function carpeta(p) {
+        if (!p.url || /^[a-z]+:\/\//i.test(p.url) || p.url.startsWith('/')) return '';
+        return p.url.replace(/^\.\//, '').replace(/\/+$/, '');
+    }
+
+    /** Miniatura: captura si existe (propia o captura.png); si no, degradado con iniciales */
     function pintarMiniatura(caja, p) {
         caja.querySelectorAll('img, .initials').forEach(n => n.remove());
         const [a, b] = PALETAS[hash(p.codigo + p.nombre) % PALETAS.length];
         caja.style.background = `linear-gradient(135deg, ${a}, ${b})`;
-        if (p.imagen) {
+        const foto = p.imagen || (carpeta(p) ? carpeta(p) + '/captura.png' : '');
+        if (foto) {
             const img = el('img');
-            img.src = p.imagen;
+            img.src = foto;
             img.alt = '';
             img.loading = 'lazy';
             img.onerror = () => { img.remove(); caja.appendChild(el('span', 'initials', iniciales(p.nombre))); };
@@ -448,7 +535,8 @@
         const q = normalizar($('search').value);
         const lista = PROYECTOS
             .filter(p => !q || normalizar([p.codigo, p.nombre, p.descripcion, (p.tags || []).join(' ')].join(' ')).includes(q))
-            .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));   // más recientes primero
+            .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '')       // más recientes primero
+                         || (b.codigo || '').localeCompare(a.codigo || '')); // misma fecha: código más alto
 
         const grid = $('grid');
         grid.innerHTML = '';
@@ -461,6 +549,7 @@
 
     /* ---------- Ventana de detalle ---------- */
     let origen = null;
+    let actual = null;
 
     function abrir(p, desde) {
         origen = desde;
@@ -478,7 +567,16 @@
         tags.innerHTML = '';
         (p.tags || []).forEach(t => tags.appendChild(el('span', 'tag', t)));
 
-        $('d-author').textContent = INTEGRANTE;
+        actual = p;
+        const dir = carpeta(p);
+        const code = $('d-code');
+        if (dir && REPO) {
+            code.href = `${REPO.replace(/\/+$/, '')}/tree/${RAMA}/${dir}`;
+            $('d-code-text').textContent = '…/' + dir;
+            code.hidden = false;
+        } else {
+            code.hidden = true;
+        }
         $('d-date').textContent = fecha(p.fecha);
 
         const go = $('d-go');
@@ -500,6 +598,7 @@
     }
 
     function cerrar() {
+        colapsar();
         $('backdrop').classList.remove('open');
         $('backdrop').setAttribute('aria-hidden', 'true');
         document.body.classList.remove('modal-open');
@@ -515,6 +614,96 @@
             .then(r => badges.appendChild(el('span', 'badge ' + (r.ok ? 'online' : 'offline'), r.ok ? '● En línea' : '● No responde')))
             .catch(() => badges.appendChild(el('span', 'badge offline', '● No responde')));
     }
+
+    /* ---------- Expandir / colapsar con vista previa en vivo ---------- */
+    const sheet = document.querySelector('.sheet');
+
+    function expandir() {
+        if (sheet.classList.contains('expanded')) return;
+        sheet.classList.add('expanded');
+        $('d-expand').setAttribute('aria-label', 'Reducir');
+        mostrarVistaPrevia();
+    }
+
+    function colapsar() {
+        sheet.classList.remove('expanded');
+        $('d-expand').setAttribute('aria-label', 'Expandir');
+        $('d-preview').hidden = true;
+        $('d-frame-box').innerHTML = '';   // descarga el proyecto: no consume nada al cerrar
+        sheet.scrollTop = 0;
+    }
+
+    function mostrarVistaPrevia() {
+        const p = actual;
+        if (!p || !p.url || p.estado === 'idea') return;
+        const caja = $('d-frame-box');
+        caja.innerHTML = '';
+        const frame = el('iframe');
+        frame.src = p.url;
+        frame.title = 'Vista previa de ' + p.nombre;
+        frame.setAttribute('tabindex', '-1');
+        frame.setAttribute('loading', 'lazy');
+        caja.appendChild(frame);
+        $('d-preview').hidden = false;
+        escalarVistaPrevia();
+    }
+
+    // Celular: se ve como pantalla de celular. Computadora: como pantalla de escritorio.
+    function escalarVistaPrevia() {
+        const caja = $('d-frame-box');
+        const frame = caja.querySelector('iframe');
+        if (!frame) return;
+        const movil = window.innerWidth < 640;
+        const ancho = movil ? 390 : 1280;
+        const alto = movil ? 720 : 800;
+        const escala = caja.clientWidth / ancho;
+        frame.style.width = ancho + 'px';
+        frame.style.height = alto + 'px';
+        frame.style.transform = `scale(${escala})`;
+        caja.style.height = Math.round(alto * escala) + 'px';
+    }
+    window.addEventListener('resize', escalarVistaPrevia);
+
+    $('d-expand').addEventListener('click', () => sheet.classList.contains('expanded') ? colapsar() : expandir());
+    $('d-handle').addEventListener('click', () => sheet.classList.contains('expanded') ? colapsar() : expandir());
+
+    // Deslizar: hacia arriba expande, hacia abajo reduce o cierra
+    let inicioY = null, delta = 0;
+    sheet.addEventListener('touchstart', e => {
+        const enCabecera = e.target.closest('.thumb, .handle, .expand-btn');
+        if (!enCabecera && sheet.scrollTop > 0) { inicioY = null; return; }
+        inicioY = e.touches[0].clientY;
+        delta = 0;
+    }, { passive: true });
+
+    sheet.addEventListener('touchmove', e => {
+        if (inicioY === null) return;
+        delta = e.touches[0].clientY - inicioY;
+        const expandido = sheet.classList.contains('expanded');
+        if (delta > 0 && sheet.scrollTop <= 0) {
+            e.preventDefault();
+            sheet.classList.add('dragging');
+            sheet.style.transform = `translateY(${delta}px)`;
+        } else if (delta < 0 && !expandido) {
+            e.preventDefault();
+            sheet.classList.add('dragging');
+            sheet.style.transform = `translateY(${delta * 0.25}px)`;
+        }
+    }, { passive: false });
+
+    sheet.addEventListener('touchend', () => {
+        if (inicioY === null) return;
+        sheet.classList.remove('dragging');
+        sheet.style.transform = '';
+        const expandido = sheet.classList.contains('expanded');
+        if (delta > 90) {
+            expandido ? colapsar() : cerrar();
+        } else if (delta < -50 && !expandido) {
+            expandir();
+        }
+        inicioY = null;
+        delta = 0;
+    });
 
     $('d-close').addEventListener('click', cerrar);
     $('backdrop').addEventListener('click', e => { if (e.target === $('backdrop')) cerrar(); });
