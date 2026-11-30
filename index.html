@@ -212,6 +212,11 @@
         }
         .frame-box iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; pointer-events: none; background: #fff; }
         .frame-note { font-size: 0.75rem; color: var(--dim); margin-top: 8px; }
+        .frame-box img { width: 100%; height: auto; display: block; }
+        .frame-box .no-preview {
+            display: flex; align-items: center; justify-content: center; text-align: center;
+            min-height: 160px; padding: 20px; color: var(--muted); font-size: 0.85rem;
+        }
 
         .code-link {
             display: inline-flex; align-items: center; gap: 6px; min-width: 0;
@@ -357,7 +362,7 @@
                     <button type="button" class="btn ghost" id="d-close">Cerrar</button>
                 </div>
                 <section class="preview" id="d-preview" hidden>
-                    <div class="preview-label">Vista previa en vivo</div>
+                    <div class="preview-label" id="d-preview-label">Vista previa</div>
                     <div class="frame-box" id="d-frame-box"></div>
                     <div class="frame-note">Solo para mirar. Para usarlo, toca «Ir al proyecto».</div>
                 </section>
@@ -572,7 +577,7 @@
         const code = $('d-code');
         if (dir && REPO) {
             code.href = `${REPO.replace(/\/+$/, '')}/tree/${RAMA}/${dir}`;
-            $('d-code-text').textContent = '…/' + dir;
+            $('d-code-text').textContent = 'GitHub · …/' + dir;
             code.hidden = false;
         } else {
             code.hidden = true;
@@ -638,14 +643,53 @@
         if (!p || !p.url || p.estado === 'idea') return;
         const caja = $('d-frame-box');
         caja.innerHTML = '';
+        caja.style.height = '';
+        $('d-preview').hidden = false;
+
+        // 1º la captura del proyecto (imagen fija); si no existe, la página en vivo bloqueada
+        const dir = carpeta(p);
+        const foto = p.imagen || (dir ? dir + '/captura.png' : '');
+        if (!foto) return vistaEnVivo(p);
+
+        const img = el('img');
+        img.alt = 'Captura de ' + p.nombre;
+        img.onload = () => { $('d-preview-label').textContent = 'Captura del proyecto'; };
+        img.onerror = () => { img.remove(); vistaEnVivo(p); };
+        img.src = foto;
+        caja.appendChild(img);
+    }
+
+    function vistaEnVivo(p) {
+        if (actual !== p) return;
+        const caja = $('d-frame-box');
+        caja.innerHTML = '';
+        $('d-preview-label').textContent = 'Vista previa en vivo';
         const frame = el('iframe');
-        frame.src = p.url;
         frame.title = 'Vista previa de ' + p.nombre;
         frame.setAttribute('tabindex', '-1');
-        frame.setAttribute('loading', 'lazy');
+        frame.setAttribute('aria-hidden', 'true');
+        frame.onload = () => {
+            // Si el proyecto no permite mostrarse dentro de otra página, se avisa en vez de dejar un recuadro en blanco
+            let bloqueado = false;
+            try {
+                const d = frame.contentDocument;
+                bloqueado = !d || d.URL === 'about:blank';
+            } catch (e) {
+                bloqueado = true;
+            }
+            if (bloqueado) sinVistaPrevia();
+        };
+        frame.src = p.url;
         caja.appendChild(frame);
-        $('d-preview').hidden = false;
         escalarVistaPrevia();
+    }
+
+    function sinVistaPrevia() {
+        $('d-preview-label').textContent = 'Vista previa';
+        const caja = $('d-frame-box');
+        caja.innerHTML = '';
+        caja.style.height = '';
+        caja.appendChild(el('div', 'no-preview', 'Este proyecto no permite vista previa. Sube una captura.png a su carpeta o toca «Ir al proyecto».'));
     }
 
     // Celular: se ve como pantalla de celular. Computadora: como pantalla de escritorio.
