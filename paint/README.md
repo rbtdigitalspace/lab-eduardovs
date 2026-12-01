@@ -4,8 +4,6 @@ Pizarra web para escribir o dibujar a mano alzada con **mouse** (PC), **dedo** (
 
 Es un solo archivo `index.html`, hecho con HTML, CSS y JavaScript nativos. No usa librerías.
 
-🔗 **Demo:** https://eduardovs.rbtdigitalspace.com/pizarra/
-
 ---
 
 ## Características
