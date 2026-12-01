@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pizarra · RBT Digital Space</title>
+<meta name="description" content="Pizarra para escribir o dibujar a mano alzada con mouse, dedo o lápiz.">
+<style>
+/* =========================================================================
+   PIZARRA · RBT Digital Space
+   Un solo archivo: HTML + CSS + JavaScript, sin librerías.
+   Funciona con mouse (PC), dedo (celular) y lápiz (tablet).
+   ========================================================================= */
+
+/* ---------- 1. Variables de diseño ---------- */
+:root{
+  --fondo:#eef1f6;
+  --barra:#ffffff;
+  --borde:#d9dee8;
+  --texto:#1f2937;
+  --suave:#6b7280;
+  --acento:#2563eb;
+  --acento-suave:#dbe7ff;
+  --radio:12px;
+  --boton:44px;            /* tamaño mínimo cómodo para el dedo */
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  color:var(--texto);
+  background:var(--fondo);
+  overflow:hidden;               /* la página nunca se desplaza: solo se dibuja */
+  overscroll-behavior:none;      /* evita el "rebote" y el recargar al deslizar */
+  -webkit-user-select:none;user-select:none;
+  -webkit-tap-highlight-color:transparent;
+}
+
+/* ---------- 2. Distribución general (PC: barra arriba) ---------- */
+.app{
+  height:100dvh;
+  display:grid;
+  grid-template-areas:"cabecera" "barra" "hoja";
+  grid-template-rows:auto auto 1fr;
+  grid-template-columns:1fr;
+}
+.cabecera{
+  grid-area:cabecera;
+  display:flex;align-items:center;gap:12px;
+  padding:8px 14px;
+  background:var(--barra);
+  border-bottom:1px solid var(--borde);
+}
+.cabecera a{color:var(--acento);text-decoration:none;font-weight:600;font-size:14px;white-space:nowrap}
+.cabecera h1{font-size:16px;font-weight:700}
+.cabecera .ayuda{margin-left:auto;font-size:12px;color:var(--suave)}
+
+.barra{
+  grid-area:barra;
+  display:flex;align-items:center;gap:6px;
+  padding:6px 10px;
+  background:var(--barra);
+  border-bottom:1px solid var(--borde);
+  flex-wrap:wrap;                /* en PC, si no entra en una fila, pasa a la siguiente */
+  scrollbar-width:none;
+}
+.barra::-webkit-scrollbar{display:none}
+.grupo{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.separador{width:1px;height:28px;background:var(--borde);flex-shrink:0;margin:0 4px}
+
+/* ---------- 3. Botones ---------- */
+.btn{
+  min-width:var(--boton);height:var(--boton);
+  padding:0 10px;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  border:1px solid transparent;border-radius:10px;
+  background:transparent;color:var(--texto);
+  font:inherit;font-size:13px;cursor:pointer;flex-shrink:0;
+}
+.btn:hover{background:#f3f4f6}
+.btn.activo{background:var(--acento-suave);border-color:var(--acento);color:var(--acento)}
+.btn:disabled{opacity:.35;cursor:default}
+.btn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.btn .txt{display:inline}
+
+/* Muestras de color */
+.color{
+  width:30px;height:30px;border-radius:50%;
+  border:2px solid #fff;box-shadow:0 0 0 1px var(--borde);
+  cursor:pointer;flex-shrink:0;
+}
+.color.activo{box-shadow:0 0 0 2px var(--acento)}
+input[type=color]{width:34px;height:34px;border:none;background:none;cursor:pointer;flex-shrink:0}
+
+/* Grosores rápidos: un punto del tamaño del trazo */
+.grosor{width:36px;height:36px;border-radius:8px;border:1px solid transparent;background:transparent;cursor:pointer;display:grid;place-items:center;flex-shrink:0}
+.grosor span{display:block;border-radius:50%;background:var(--texto)}
+.grosor.activo{border-color:var(--acento);background:var(--acento-suave)}
+input[type=range]{width:110px;flex-shrink:0;accent-color:var(--acento)}
+select{height:36px;border:1px solid var(--borde);border-radius:8px;padding:0 6px;font:inherit;font-size:13px;background:#fff;flex-shrink:0}
+label.check{display:flex;align-items:center;gap:6px;font-size:13px;flex-shrink:0;cursor:pointer}
+
+/* Botón de estilo (solo en celular): círculo que muestra color y grosor */
+.btn-estilo{display:none}
+.muestra-estilo{width:28px;height:28px;border-radius:50%;border:1px solid var(--borde);display:grid;place-items:center;background:#fff}
+.muestra-estilo span{display:block;border-radius:50%}
+
+/* ---------- 4. La hoja ---------- */
+.hoja{
+  grid-area:hoja;
+  position:relative;
+  margin:10px;
+  background:#fff;
+  border-radius:var(--radio);
+  box-shadow:0 1px 3px rgba(0,0,0,.08);
+  overflow:hidden;
+}
+/* Fondos de guía: solo se ven, NO se exportan (van en el contenedor, no en el canvas) */
+.hoja.cuadriculado{
+  background-image:
+    linear-gradient(#e5e9f0 1px,transparent 1px),
+    linear-gradient(90deg,#e5e9f0 1px,transparent 1px);
+  background-size:24px 24px;
+}
+.hoja.rayado{
+  background-image:linear-gradient(#dbe3ee 1px,transparent 1px);
+  background-size:100% 32px;
+}
+canvas{
+  position:absolute;inset:0;
+  width:100%;height:100%;
+  touch-action:none;             /* CLAVE: el dedo dibuja en vez de mover la página */
+  cursor:crosshair;
+}
+
+/* Aviso flotante breve (ej. "Imagen guardada") */
+.aviso{
+  position:fixed;left:50%;top:70px;transform:translateX(-50%);
+  background:#111827;color:#fff;font-size:13px;
+  padding:8px 14px;border-radius:999px;
+  opacity:0;pointer-events:none;transition:opacity .2s;z-index:20;
+}
+.aviso.ver{opacity:1}
+
+/* ---------- 5. Celular (vertical): barra abajo, al alcance del pulgar ---------- */
+@media (max-width:700px){
+  .app{
+    grid-template-areas:"cabecera" "hoja" "barra";
+    grid-template-rows:auto 1fr auto;
+  }
+  .cabecera{padding:6px 10px}
+  .cabecera .ayuda,.cabecera .nombre-largo{display:none}
+  .barra{
+    flex-wrap:nowrap;overflow-x:auto;justify-content:space-between;
+    border-bottom:none;border-top:1px solid var(--borde);
+    padding:6px 8px calc(6px + env(safe-area-inset-bottom));
+  }
+  .barra > .separador{display:none}   /* sin separadores: así todo entra en una fila */
+  .hoja{margin:6px}
+  .btn .txt{display:none}
+  .btn-estilo{display:inline-flex}
+  /* El grupo de colores y grosor se vuelve un panel que se abre con el círculo */
+  .grupo.estilo{
+    display:none;
+    position:fixed;left:8px;right:8px;
+    bottom:calc(var(--boton) + 22px + env(safe-area-inset-bottom));
+    flex-wrap:wrap;justify-content:center;gap:10px;
+    padding:14px;background:#fff;
+    border:1px solid var(--borde);border-radius:16px;
+    box-shadow:0 8px 24px rgba(0,0,0,.15);
+    z-index:10;
+  }
+  .grupo.estilo.abierto{display:flex}
+  .grupo.estilo .separador{display:none}
+  input[type=range]{width:100%}
+  .grupo.estilo select{flex:1}
+}
+
+/* ---------- 6. Tablet en horizontal: barra a la izquierda, en columna ---------- */
+@media (min-width:701px) and (pointer:coarse) and (orientation:landscape){
+  .app{
+    grid-template-areas:"cabecera cabecera" "barra hoja";
+    grid-template-columns:auto 1fr;
+    grid-template-rows:auto 1fr;
+  }
+  .barra{
+    flex-direction:column;align-items:stretch;
+    overflow-x:hidden;overflow-y:auto;
+    border-bottom:none;border-right:1px solid var(--borde);
+    padding:8px;width:160px;
+  }
+  .grupo{flex-wrap:wrap;justify-content:center;flex-shrink:1}
+  #colores,#grosores{width:100%}
+  .separador{width:100%;height:1px;margin:4px 0}
+  .btn .txt{display:none}
+  input[type=range]{width:100%}
+  select{width:100%}
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="cabecera">
+    <a href="../">← <span class="nombre-largo">Volver al portafolio</span></a>
+    <h1>Pizarra</h1>
+    <span class="ayuda">Ctrl+Z deshacer · Ctrl+Y rehacer · B pincel · E borrador</span>
+  </header>
+
+  <nav class="barra" id="barra">
+    <!-- Herramientas -->
+    <div class="grupo">
+      <button class="btn activo" id="btnPincel" title="Pincel (B)">
+        <svg viewBox="0 0 24 24"><path d="M3 21c3 0 5-2 5-4.5S10 13 12 13l7-7a2.1 2.1 0 0 0-3-3l-7 7c0 2-1 4-3.5 4S3 18 3 21z"/></svg>
+        <span class="txt">Pincel</span>
+      </button>
+      <button class="btn" id="btnBorrador" title="Borrador (E)">
+        <svg viewBox="0 0 24 24"><path d="M20 20H9L4 15a2 2 0 0 1 0-3l9-9a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-9 9"/><path d="M8 11l6 6"/></svg>
+        <span class="txt">Borrador</span>
+      </button>
+      <!-- Solo en celular: abre el panel de color y grosor -->
+      <button class="btn btn-estilo" id="btnEstilo" title="Color y grosor">
+        <span class="muestra-estilo"><span id="muestraEstilo"></span></span>
+      </button>
+    </div>
+
+    <div class="separador"></div>
+
+    <!-- Color y grosor (en celular se muestra como panel flotante) -->
+    <div class="grupo estilo" id="grupoEstilo">
+      <div class="grupo" id="colores"></div>
+      <input type="color" id="colorLibre" value="#2563eb" title="Otro color">
+      <div class="separador"></div>
+      <div class="grupo" id="grosores"></div>
+      <input type="range" id="rangoGrosor" min="1" max="40" value="5" title="Grosor">
+      <div class="separador"></div>
+      <!-- Fondo de guía (no se exporta) y opción de PNG transparente -->
+      <select id="selFondo" title="Fondo de guía">
+        <option value="blanco">Hoja blanca</option>
+        <option value="cuadriculado">Cuadriculado</option>
+        <option value="rayado">Rayado</option>
+      </select>
+      <label class="check" title="El PNG se guarda sin fondo (útil para firmas)">
+        <input type="checkbox" id="chkTransparente"> PNG transparente
+      </label>
+    </div>
+
+    <div class="separador"></div>
+
+    <!-- Historial -->
+    <div class="grupo">
+      <button class="btn" id="btnDeshacer" title="Deshacer (Ctrl+Z)" disabled>
+        <svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+        <span class="txt">Deshacer</span>
+      </button>
+      <button class="btn" id="btnRehacer" title="Rehacer (Ctrl+Y)" disabled>
+        <svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
+        <span class="txt">Rehacer</span>
+      </button>
+      <button class="btn" id="btnLimpiar" title="Limpiar hoja">
+        <svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>
+        <span class="txt">Limpiar</span>
+      </button>
+    </div>
+
+    <div class="separador"></div>
+
+    <!-- Guardar -->
+    <div class="grupo">
+      <button class="btn" id="btnGuardar" title="Guardar como PNG">
+        <svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
+        <span class="txt">Guardar</span>
+      </button>
+    </div>
+  </nav>
+
+  <main class="hoja" id="hoja">
+    <canvas id="lienzo"></canvas>
+  </main>
+</div>
+<div class="aviso" id="aviso"></div>
+
+<script>
+/* =========================================================================
+   CÓMO ESTÁ ORGANIZADO ESTE CÓDIGO
+   1. Estado: qué herramienta, color y grosor están activos.
+   2. Preparar la hoja: tamaño del canvas y pantallas de alta densidad.
+   3. Captar el puntero: mouse, dedo o lápiz (Pointer Events).
+   4. Dibujar el trazo: curvas suaves y grosor según la presión.
+   5. Historial: deshacer, rehacer y limpiar.
+   6. Exportar: guardar como PNG.
+   7. Interfaz: botones, atajos de teclado y panel del celular.
+   ========================================================================= */
+
+/* ---------- 1. ESTADO ---------- */
+const COLORES = ['#111827','#2563eb','#dc2626','#16a34a','#ea580c','#7c3aed','#6b7280','#ffffff'];
+const GROSORES = [2, 5, 12];   // fino, medio, grueso (en píxeles)
+
+const estado = {
+  herramienta: 'pincel',                  // 'pincel' o 'borrador'
+  color: COLORES[0],
+  grosor: { pincel: 5, borrador: 20 },    // cada herramienta recuerda su propio grosor
+  hayLapiz: false                          // se activa al detectar un lápiz (para ignorar la palma)
+};
+
+/* El historial guarda ACCIONES como datos, no imágenes:
+   - un trazo: { tipo:'trazo', herramienta, color, grosor, puntos:[{x,y,p}] }
+   - limpiar:  { tipo:'limpiar' }
+   Para deshacer, se quita la última acción y se redibuja todo desde cero. */
+let historial = [];
+let deshechos = [];        // acciones quitadas con "deshacer" (para "rehacer")
+let trazoActual = null;    // el trazo que se está dibujando en este momento
+let punteroActivo = null;  // id del puntero que está dibujando (ignoramos los demás)
+
+/* ---------- 2. PREPARAR LA HOJA ---------- */
+const hoja = document.getElementById('hoja');
+const lienzo = document.getElementById('lienzo');
+const ctx = lienzo.getContext('2d');
+let densidad = 1;          // píxeles reales por cada píxel CSS
+
+function ajustarTamano(){
+  /* En celulares y tablets modernos, 1 píxel CSS = 2 o 3 píxeles reales.
+     Si el canvas no se agranda en esa proporción, el trazo se ve borroso. */
+  densidad = window.devicePixelRatio || 1;
+  const r = hoja.getBoundingClientRect();
+  lienzo.width  = Math.round(r.width  * densidad);
+  lienzo.height = Math.round(r.height * densidad);
+  // Desde aquí dibujamos en píxeles CSS y el contexto multiplica solo
+  ctx.setTransform(densidad, 0, 0, densidad, 0, 0);
+  redibujarTodo();   // al girar la pantalla, el dibujo se reconstruye: no se pierde
+}
+new ResizeObserver(ajustarTamano).observe(hoja);
+
+/* ---------- 3. CAPTAR EL PUNTERO ---------- */
+/* Pointer Events unifican mouse, dedo y lápiz. e.pointerType dice cuál es. */
+
+function puntoDesde(e){
+  const r = lienzo.getBoundingClientRect();
+  // La presión solo es real con lápiz; mouse y dedo dibujan con presión "normal" (0.5)
+  const p = (e.pointerType === 'pen' && e.pressure > 0) ? e.pressure : 0.5;
+  return { x: e.clientX - r.left, y: e.clientY - r.top, p };
+}
+
+lienzo.addEventListener('pointerdown', e => {
+  // Rechazo de palma: si alguna vez se usó un lápiz, los toques de dedo se ignoran
+  if (e.pointerType === 'pen') estado.hayLapiz = true;
+  if (e.pointerType === 'touch' && estado.hayLapiz) return;
+  // Solo un puntero dibuja a la vez (evita líneas raras con dos dedos)
+  if (punteroActivo !== null) return;
+  // Con mouse, solo el botón izquierdo
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+  e.preventDefault();
+  cerrarPanelEstilo();
+  punteroActivo = e.pointerId;
+  lienzo.setPointerCapture(e.pointerId);   // seguimos recibiendo eventos aunque salga de la hoja
+
+  trazoActual = {
+    tipo: 'trazo',
+    herramienta: estado.herramienta,
+    color: estado.color,
+    grosor: estado.grosor[estado.herramienta],
+    puntos: [puntoDesde(e)]
+  };
+  dibujarPunto(trazoActual);   // un toque sin mover deja un punto
+});
+
+lienzo.addEventListener('pointermove', e => {
+  if (e.pointerId !== punteroActivo || !trazoActual) return;
+  e.preventDefault();
+  /* Un lápiz rápido genera más puntos de los que el navegador entrega por evento.
+     getCoalescedEvents() devuelve esos puntos intermedios: así la curva no tiene saltos. */
+  const eventos = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+  for (const ev of (eventos.length ? eventos : [e])) {
+    trazoActual.puntos.push(puntoDesde(ev));
+    dibujarSegmento(trazoActual, trazoActual.puntos.length - 1);
+  }
+});
+
+function terminarTrazo(e){
+  if (e.pointerId !== punteroActivo) return;
+  punteroActivo = null;
+  if (!trazoActual) return;
+  dibujarFinal(trazoActual);
+  historial.push(trazoActual);
+  deshechos = [];          // una acción nueva invalida lo que se podía rehacer
+  trazoActual = null;
+  actualizarBotones();
+}
+lienzo.addEventListener('pointerup', terminarTrazo);
+lienzo.addEventListener('pointercancel', terminarTrazo);
+lienzo.addEventListener('contextmenu', e => e.preventDefault());
+
+/* ---------- 4. DIBUJAR EL TRAZO ---------- */
+/* Técnica de "puntos medios": en vez de unir los puntos con rectas (letra quebrada),
+   se traza una curva desde el punto medio de un tramo al punto medio del siguiente,
+   usando el punto real como "imán" de la curva. Resultado: trazo suave. */
+
+function medio(a, b){ return { x:(a.x+b.x)/2, y:(a.y+b.y)/2, p:(a.p+b.p)/2 }; }
+
+function anchoDe(trazo, presion){
+  // Con presión 0.5 (mouse/dedo) el ancho es exactamente el grosor elegido.
+  // Con lápiz varía entre ~40% y ~160% según cuánto se presione.
+  return Math.max(0.5, trazo.grosor * (0.4 + presion * 1.2));
+}
+
+function prepararPincel(trazo, presion){
+  // El borrador no pinta de blanco: BORRA (deja transparente). Así el PNG sin fondo queda limpio.
+  ctx.globalCompositeOperation = trazo.herramienta === 'borrador' ? 'destination-out' : 'source-over';
+  ctx.strokeStyle = trazo.color;
+  ctx.fillStyle = trazo.color;
+  ctx.lineWidth = anchoDe(trazo, presion);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+}
+
+function dibujarPunto(trazo){
+  const p = trazo.puntos[0];
+  prepararPincel(trazo, p.p);
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, ctx.lineWidth / 2, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function dibujarSegmento(trazo, i){
+  // Dibuja SOLO el tramo nuevo que termina en el punto i (no todo el trazo cada vez)
+  const pts = trazo.puntos;
+  if (i < 1) return;
+  const actual = pts[i], previo = pts[i-1];
+  prepararPincel(trazo, actual.p);
+  ctx.beginPath();
+  if (i === 1) {
+    const m = medio(previo, actual);
+    ctx.moveTo(previo.x, previo.y);
+    ctx.lineTo(m.x, m.y);
+  } else {
+    const desde = medio(pts[i-2], previo);
+    const hasta = medio(previo, actual);
+    ctx.moveTo(desde.x, desde.y);
+    ctx.quadraticCurveTo(previo.x, previo.y, hasta.x, hasta.y);
+  }
+  ctx.stroke();
+}
+
+function dibujarFinal(trazo){
+  // Une el último punto medio con el punto final, para que el trazo no quede corto
+  const pts = trazo.puntos, n = pts.length;
+  if (n < 2) return;
+  const m = medio(pts[n-2], pts[n-1]);
+  prepararPincel(trazo, pts[n-1].p);
+  ctx.beginPath();
+  ctx.moveTo(m.x, m.y);
+  ctx.lineTo(pts[n-1].x, pts[n-1].y);
+  ctx.stroke();
+}
+
+function dibujarTrazoCompleto(trazo){
+  dibujarPunto(trazo);
+  for (let i = 1; i < trazo.puntos.length; i++) dibujarSegmento(trazo, i);
+  dibujarFinal(trazo);
+}
+
+function redibujarTodo(){
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, lienzo.width, lienzo.height);
+  ctx.restore();
+  // Solo hace falta dibujar lo que vino después del último "limpiar"
+  let inicio = 0;
+  historial.forEach((a, i) => { if (a.tipo === 'limpiar') inicio = i + 1; });
+  for (let i = inicio; i < historial.length; i++) dibujarTrazoCompleto(historial[i]);
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+/* ---------- 5. HISTORIAL ---------- */
+function deshacer(){
+  if (!historial.length) return;
+  deshechos.push(historial.pop());
+  redibujarTodo();
+  actualizarBotones();
+}
+function rehacer(){
+  if (!deshechos.length) return;
+  historial.push(deshechos.pop());
+  redibujarTodo();
+  actualizarBotones();
+}
+function limpiar(){
+  if (!hayDibujo()) return;
+  if (!confirm('¿Limpiar toda la hoja? (Puedes recuperarla con Deshacer)')) return;
+  historial.push({ tipo:'limpiar' });   // limpiar también es una acción: se puede deshacer
+  deshechos = [];
+  redibujarTodo();
+  actualizarBotones();
+}
+function hayDibujo(){
+  // Hay dibujo si existe algún trazo después del último "limpiar"
+  for (let i = historial.length - 1; i >= 0; i--) {
+    if (historial[i].tipo === 'limpiar') return false;
+    if (historial[i].tipo === 'trazo') return true;
+  }
+  return false;
+}
+
+/* ---------- 6. EXPORTAR ---------- */
+function guardar(){
+  if (!hayDibujo()) { avisar('La hoja está vacía'); return; }
+  // Copiamos el dibujo a otra hoja invisible para no tocar la original
+  const copia = document.createElement('canvas');
+  copia.width = lienzo.width;
+  copia.height = lienzo.height;
+  const c = copia.getContext('2d');
+  if (!document.getElementById('chkTransparente').checked) {
+    // Fondo blanco solo en la copia. La cuadrícula o el rayado NO se exportan: son guía.
+    c.fillStyle = '#ffffff';
+    c.fillRect(0, 0, copia.width, copia.height);
+  }
+  c.drawImage(lienzo, 0, 0);
+
+  const f = new Date(), d = n => String(n).padStart(2, '0');
+  const nombre = `pizarra-${f.getFullYear()}-${d(f.getMonth()+1)}-${d(f.getDate())}-${d(f.getHours())}${d(f.getMinutes())}.png`;
+  copia.toBlob(blob => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = nombre;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    avisar('Imagen guardada');
+  }, 'image/png');
+}
+
+/* ---------- 7. INTERFAZ ---------- */
+const $ = id => document.getElementById(id);
+
+// Muestras de color
+COLORES.forEach(col => {
+  const b = document.createElement('button');
+  b.className = 'color';
+  b.style.background = col;
+  b.title = col;
+  b.dataset.color = col;
+  b.onclick = () => elegirColor(col);
+  $('colores').appendChild(b);
+});
+$('colorLibre').addEventListener('input', e => elegirColor(e.target.value));
+
+// Grosores rápidos
+GROSORES.forEach(g => {
+  const b = document.createElement('button');
+  b.className = 'grosor';
+  b.title = g + ' px';
+  b.dataset.grosor = g;
+  const s = document.createElement('span');
+  s.style.width = s.style.height = Math.min(g + 2, 18) + 'px';
+  b.appendChild(s);
+  b.onclick = () => elegirGrosor(g);
+  $('grosores').appendChild(b);
+});
+$('rangoGrosor').addEventListener('input', e => elegirGrosor(+e.target.value));
+
+function elegirColor(col){
+  estado.color = col;
+  if (estado.herramienta === 'borrador') elegirHerramienta('pincel');  // elegir color = volver a pintar
+  refrescarEstilo();
+}
+function elegirGrosor(g){
+  estado.grosor[estado.herramienta] = g;
+  refrescarEstilo();
+}
+function elegirHerramienta(h){
+  estado.herramienta = h;
+  $('btnPincel').classList.toggle('activo', h === 'pincel');
+  $('btnBorrador').classList.toggle('activo', h === 'borrador');
+  lienzo.style.cursor = h === 'borrador' ? 'cell' : 'crosshair';
+  refrescarEstilo();
+}
+function refrescarEstilo(){
+  const g = estado.grosor[estado.herramienta];
+  $('rangoGrosor').value = g;
+  document.querySelectorAll('.color').forEach(b =>
+    b.classList.toggle('activo', b.dataset.color === estado.color && estado.herramienta === 'pincel'));
+  document.querySelectorAll('.grosor').forEach(b =>
+    b.classList.toggle('activo', +b.dataset.grosor === g));
+  // El círculo del celular muestra el color y el grosor actuales
+  const m = $('muestraEstilo');
+  const t = Math.max(4, Math.min(g, 22));
+  m.style.width = m.style.height = t + 'px';
+  m.style.background = estado.herramienta === 'borrador' ? '#fff' : estado.color;
+  m.style.border = estado.herramienta === 'borrador' || estado.color === '#ffffff' ? '1px solid #9ca3af' : 'none';
+}
+function actualizarBotones(){
+  $('btnDeshacer').disabled = !historial.length;
+  $('btnRehacer').disabled = !deshechos.length;
+}
+
+// Panel de color y grosor (solo se usa en celular)
+function cerrarPanelEstilo(){ $('grupoEstilo').classList.remove('abierto'); }
+$('btnEstilo').onclick = e => { e.stopPropagation(); $('grupoEstilo').classList.toggle('abierto'); };
+
+// Botones
+$('btnPincel').onclick = () => elegirHerramienta('pincel');
+$('btnBorrador').onclick = () => elegirHerramienta('borrador');
+$('btnDeshacer').onclick = deshacer;
+$('btnRehacer').onclick = rehacer;
+$('btnLimpiar').onclick = limpiar;
+$('btnGuardar').onclick = guardar;
+$('selFondo').onchange = e => {
+  hoja.classList.remove('cuadriculado', 'rayado');
+  if (e.target.value !== 'blanco') hoja.classList.add(e.target.value);
+};
+
+// Atajos de teclado (PC)
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  const ctrl = e.ctrlKey || e.metaKey;
+  const k = e.key.toLowerCase();
+  if (ctrl && k === 'z' && !e.shiftKey) { e.preventDefault(); deshacer(); }
+  else if (ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); rehacer(); }
+  else if (!ctrl && k === 'b') elegirHerramienta('pincel');
+  else if (!ctrl && k === 'e') elegirHerramienta('borrador');
+});
+
+// Aviso flotante breve
+let temporizadorAviso;
+function avisar(texto){
+  const a = $('aviso');
+  a.textContent = texto;
+  a.classList.add('ver');
+  clearTimeout(temporizadorAviso);
+  temporizadorAviso = setTimeout(() => a.classList.remove('ver'), 1800);
+}
+
+// Arranque
+refrescarEstilo();
+actualizarBotones();
+ajustarTamano();
+</script>
+</body>
+</html>
