@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<!--
+=====================================================================
+  PILOTO WEB AI · VOZ A TEXTO CON IA EN EL NAVEGADOR
+  Hub de Innovación · RBT Digital Solutions
+---------------------------------------------------------------------
+  Graba audio con el micrófono (o sube un archivo) y lo transcribe con
+  Whisper (modelo de OpenAI) ejecutándose EN EL EQUIPO DEL USUARIO,
+  sin servidor y sin enviar el audio a internet.
+
+  Tecnologías:
+    - Transformers.js (Hugging Face): ejecuta modelos de IA en JavaScript.
+    - ONNX Runtime Web + WebAssembly: corre el modelo en la CPU.
+    - MediaRecorder / Web Audio API: graban y preparan el audio.
+    - Web Worker: hilo aparte para que la página no se congele.
+
+  Flujo:
+    1. El usuario pulsa Grabar  -> MediaRecorder captura el audio.
+    2. Al detener -> el audio se convierte a mono, 16 kHz, Float32Array
+       (el formato que exige Whisper).
+    3. Se envía al motor de IA (Worker o modo de respaldo).
+    4. Whisper devuelve el texto, que se muestra y se puede copiar.
+
+  Estructura del archivo:
+    <style>                      estilos de la interfaz
+    <body>                       tarjetas: Modelo · Grabar · Texto
+    <script type="text/worker">  motor de IA (Whisper)
+    <script>                     grabación, interfaz y copiado
+=====================================================================
+-->
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Piloto · Voz a texto con IA en el navegador (Whisper)</title>
+<style>
+/* Paleta de colores en variables CSS: se cambian aquí y se aplican en toda la página */
+:root{--bg:#f4f6fa;--panel:#fff;--line:#e2e6ee;--text:#1d2330;--muted:#6b7385;--accent:#2f6fec;--ok:#1f9d6b;--bad:#d9534f;--warn:#c98a00;--rec:#e5484d}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+.wrap{max-width:860px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--muted);margin:0 0 16px;font-size:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.card h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+label.f{font-size:13px;color:var(--muted);display:block}
+select{width:100%;margin-top:4px;border:1px solid var(--line);border-radius:8px;padding:9px;font:inherit;font-size:14px;background:#fbfcfe}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
+button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:10px 16px;font-size:14px;cursor:pointer}
+button:disabled{opacity:.4;cursor:not-allowed}
+button.ghost{background:#fff;border:1px solid var(--line);color:var(--text)}
+button.ok{background:var(--ok)}
+.progress{height:6px;background:var(--line);border-radius:4px;overflow:hidden;flex:1;min-width:160px}
+.bar{height:100%;width:0;background:var(--accent);transition:width .2s}
+#status{font-size:13px;color:var(--muted);margin-top:8px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--warn);margin-right:6px;vertical-align:middle}
+.dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}
+
+/* Botón grande de grabar */
+.recorder{display:flex;flex-direction:column;align-items:center;gap:12px;padding:8px 0}
+#btnRec{width:110px;height:110px;border-radius:50%;background:var(--rec);font-size:15px;font-weight:600;box-shadow:0 6px 18px rgba(229,72,77,.35);transition:transform .1s}
+#btnRec:active{transform:scale(.96)}
+#btnRec.recording{background:#1d2330;animation:pulse 1.4s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(229,72,77,.55)}70%{box-shadow:0 0 0 22px rgba(229,72,77,0)}100%{box-shadow:0 0 0 0 rgba(229,72,77,0)}}
+#timer{font-family:ui-monospace,Consolas,monospace;font-size:22px}
+.meter{width:240px;height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+#level{height:100%;width:0;background:var(--rec);transition:width .05s}
+.upload{font-size:13px;color:var(--muted)}
+.upload input{font-size:13px}
+audio{width:100%;margin-top:8px}
+
+/* Caja de texto, métricas y pie de página */
+textarea{width:100%;min-height:180px;border:1px solid var(--line);border-radius:8px;padding:12px;font:inherit;font-size:15px;line-height:1.55;resize:vertical;background:#fbfcfe}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+.kpi{background:#f7f9fc;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.kpi b{display:block;font-size:16px}
+.kpi span{font-size:12px;color:var(--muted)}
+.check{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.foot{font-size:12px;color:var(--muted);line-height:1.5}
+/* En pantallas pequeñas (celular) las rejillas pasan a 2 columnas */
+@media(max-width:600px){.grid,.kpis{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Piloto · Voz a texto con IA en el navegador</h1>
+  <p class="sub">Whisper (OpenAI) ejecutándose en tu equipo con Transformers.js y WebAssembly. El audio nunca sale de tu computadora.</p>
+
+  <!-- 1. Configuración del modelo -->
+  <div class="card">
+    <h2>1 · Modelo</h2>
+    <div class="grid">
+      <label class="f">Tamaño del modelo
+        <select id="selModel">
+          <option value="Xenova/whisper-tiny">Tiny · ~40 MB · rápido, menos preciso</option>
+          <option value="Xenova/whisper-base" selected>Base · ~80 MB · equilibrado (recomendado)</option>
+          <option value="Xenova/whisper-small">Small · ~250 MB · más preciso, más lento</option>
+        </select>
+      </label>
+      <label class="f">Idioma del audio
+        <select id="selLang">
+          <option value="spanish" selected>Español</option>
+          <option value="english">Inglés</option>
+          <option value="portuguese">Portugués</option>
+          <option value="auto">Detectar automáticamente</option>
+        </select>
+      </label>
+    </div>
+    <div class="row">
+      <button id="btnLoad" class="ghost">Cargar modelo ahora</button>
+      <div class="progress"><div class="bar" id="bar"></div></div>
+    </div>
+    <div id="status"><span class="dot" id="dot"></span><span id="statusTxt">El modelo se descarga la primera vez que grabes (queda en caché).</span></div>
+  </div>
+
+  <!-- 2. Grabación -->
+  <div class="card">
+    <h2>2 · Grabar</h2>
+    <div class="recorder">
+      <button id="btnRec">● Grabar</button>
+      <div id="timer">00:00</div>
+      <div class="meter"><div id="level"></div></div>
+      <div class="upload">o sube un archivo de audio: <input type="file" id="file" accept="audio/*,video/*"></div>
+    </div>
+    <!-- Reproductor para escuchar lo grabado; aparece después de la primera grabación -->
+    <audio id="player" controls style="display:none"></audio>
+  </div>
+
+  <!-- 3. Resultado -->
+  <div class="card">
+    <h2>3 · Texto</h2>
+    <textarea id="out" placeholder="Aquí aparecerá la transcripción. Puedes editarla antes de copiar."></textarea>
+    <div class="row">
+      <button id="btnCopy" class="ok">Copiar texto</button>
+      <button id="btnClear" class="ghost">Limpiar</button>
+      <label class="check"><input type="checkbox" id="chkAppend" checked> Agregar cada grabación al final</label>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><b id="kAudio">—</b><span>Duración del audio</span></div>
+      <div class="kpi"><b id="kProc">—</b><span>Tiempo de proceso</span></div>
+      <div class="kpi"><b id="kSpeed">—</b><span>Velocidad vs. tiempo real</span></div>
+      <div class="kpi"><b id="kLoad">—</b><span>Carga del modelo</span></div>
+    </div>
+  </div>
+
+  <p class="foot">Requiere abrirse desde https o localhost para usar el micrófono. Tras la primera descarga el modelo queda en caché: puedes desconectar internet y seguirá transcribiendo. Velocidad orientativa en CPU: Tiny y Base procesan más rápido que el tiempo real en un equipo promedio; Small puede tardar más que la duración del audio.</p>
+</div>
+
+<!-- =====================================================================
+     CÓDIGO DEL WORKER (hilo aparte)
+     ---------------------------------------------------------------------
+     La IA consume mucha CPU. Si corriera en el hilo principal, la página
+     se congelaría mientras transcribe. Por eso este código se ejecuta en
+     un Web Worker: un hilo independiente que se comunica con la página
+     solo mediante mensajes (postMessage).
+     Se guarda aquí como texto y más abajo se convierte en un Worker,
+     para mantener todo en un solo archivo index.html.
+     ===================================================================== -->
+<script type="text/worker" id="worker-src">
+import { pipeline, TextStreamer, env } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3";
+
+// Este mismo código sirve en dos modos:
+//  - Dentro de un Worker: responde con self.postMessage (modo normal).
+//  - En el hilo principal (modo de respaldo): la página llama a handle()
+//    y le pasa su propia función para recibir los mensajes.
+let postMessage = m => self.postMessage(m);
+
+let transcriber = null;     // la "tubería" (pipeline) de reconocimiento de voz
+let modeloCargado = null;   // nombre del modelo cargado, para no recargarlo
+
+// Descarga (o lee de caché) el modelo y prepara el pipeline
+async function cargar(modelo){
+  if (transcriber && modeloCargado === modelo) { postMessage({ type: "ready", cached: true }); return; }
+  // Al abrir el archivo con doble clic (file://) a veces no hay caché disponible.
+  // Lo probamos: si falla, la librería trabaja sin caché en lugar de detenerse.
+  try { await caches.open("rbt-prueba"); }
+  catch { env.useBrowserCache = false; postMessage({ type: "info", text: "Sin caché del navegador: el modelo se descargará cada vez." }); }
+  const archivos = {};      // progreso de cada archivo del modelo
+  const t0 = performance.now();
+  transcriber = await pipeline("automatic-speech-recognition", modelo, {
+    device: "wasm",         // CPU vía WebAssembly: funciona en cualquier equipo, sin depender de la GPU
+    dtype: "q8",            // pesos cuantizados a 8 bits: archivos más livianos y rápidos
+    progress_callback: p => {
+      // La librería avisa el avance de cada archivo; sumamos todos para una sola barra
+      if (p.status === "progress" && p.total){
+        archivos[p.file] = { loaded: p.loaded, total: p.total };
+        let l = 0, t = 0;
+        for (const f of Object.values(archivos)) { l += f.loaded; t += f.total; }
+        postMessage({ type: "progress", loaded: l, total: t });
+      }
+    }
+  });
+  modeloCargado = modelo;
+  postMessage({ type: "ready", ms: performance.now() - t0 });
+}
+
+// Transcribe un audio (Float32Array a 16 kHz, que es lo que espera Whisper)
+async function transcribir(audio, idioma){
+  const t0 = performance.now();
+  let parcial = "";
+  // El streamer va entregando el texto a medida que Whisper lo genera
+  const streamer = new TextStreamer(transcriber.tokenizer, {
+    skip_prompt: true,
+    skip_special_tokens: true,
+    callback_function: txt => { parcial += txt; postMessage({ type: "partial", text: parcial }); }
+  });
+  const opciones = {
+    task: "transcribe",
+    chunk_length_s: 30,     // Whisper procesa ventanas de 30 s; audios largos se cortan en trozos
+    stride_length_s: 5,     // solapamiento entre trozos para no cortar palabras
+    streamer
+  };
+  if (idioma !== "auto") opciones.language = idioma;   // fijar el idioma mejora la precisión
+  const salida = await transcriber(audio, opciones);
+  postMessage({ type: "done", text: salida.text.trim(), ms: performance.now() - t0 });
+}
+
+// Punto de entrada común: recibe una orden y responde por "emit"
+export async function handle(data, emit){
+  if (emit) postMessage = emit;          // modo de respaldo: responder a la página directamente
+  try{
+    if (data.type === "load") await cargar(data.model);
+    if (data.type === "transcribe") await transcribir(data.audio, data.language);
+  }catch(err){
+    postMessage({ type: "error", message: err?.message || String(err) });
+  }
+}
+
+// Si estamos dentro de un Worker, escuchamos mensajes y avisamos que arrancamos bien.
+// (Si la librería no se pudo importar, esta línea nunca se ejecuta y la página lo detecta.)
+if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope){
+  self.onmessage = e => handle(e.data);
+  self.postMessage({ type: "alive" });
+}
+</script>
+
+<!-- =====================================================================
+     CÓDIGO DE LA PÁGINA (hilo principal): grabación, interfaz y copiado
+     ===================================================================== -->
+<script>
+const $ = id => document.getElementById(id);
+
+/* ---------- Crear el Worker a partir del texto de arriba ----------
+   Blob = un "archivo" en memoria. createObjectURL le da una URL temporal
+   que el navegador acepta como si fuera un archivo .js externo. */
+const workerUrl = URL.createObjectURL(new Blob([$("worker-src").textContent], { type: "text/javascript" }));
+
+/* ---------- Motor de IA: Worker o modo de respaldo ----------
+   1. Intentamos crear el Worker. Cuando la librería de IA carga bien,
+      el Worker responde "alive".
+   2. Si da error o no responde en 15 s (puede pasar al abrir el archivo
+      con doble clic), cargamos el MISMO código en el hilo principal.
+      Funciona igual, pero la página puede pausarse un poco mientras transcribe.
+   engine.post(mensaje) envía órdenes al motor, sea cual sea el modo. */
+const engine = { mode: null, post: null, ready: null };
+let worker = null;
+
+engine.ready = new Promise(resolve => {
+  let resuelto = false;
+
+  const respaldo = async motivo => {
+    if (resuelto) return;
+    resuelto = true;
+    console.warn("Pasando a modo de respaldo:", motivo);
+    try{ worker?.terminate(); }catch{}
+    try{
+      const mod = await import(workerUrl);      // mismo código, ahora en el hilo principal
+      engine.mode = "principal";
+      engine.post = msg => mod.handle(msg, onEngine);
+    }catch(err){
+      engine.mode = "error";
+      engine.post = () => {};
+      onEngine({ type: "error", message: "No se pudo cargar la librería de IA (" + err.message + "). Revisa tu conexión o abre la página desde Hostinger." });
+    }
+    resolve();
+  };
+
+  try{
+    worker = new Worker(workerUrl, { type: "module" });
+    worker.onerror = e => { e.preventDefault?.(); respaldo("error en el worker: " + (e.message || "desconocido")); };
+    worker.onmessage = e => {
+      if (e.data.type === "alive"){
+        if (!resuelto){
+          resuelto = true;
+          engine.mode = "worker";
+          engine.post = (msg, transferir) => worker.postMessage(msg, transferir || []);
+          resolve();
+        }
+        return;
+      }
+      onEngine(e.data);
+    };
+    setTimeout(() => respaldo("el worker no respondió en 15 s"), 15000);
+  }catch(err){
+    respaldo("no se pudo crear el worker: " + err.message);
+  }
+});
+
+const state = {
+  modelReady: false,    // ¿el modelo ya está listo en el worker?
+  loading: false,       // ¿se está descargando?
+  pendiente: null,      // audio esperando a que termine de cargar el modelo
+  busy: false,          // ¿se está transcribiendo?
+  recorder: null, chunks: [], stream: null,
+  audioCtx: null, analyser: null, raf: null,
+  t0: 0, timerId: null,
+  duracion: 0,          // duración del último audio (s)
+  base: ""              // texto que ya estaba en la caja antes de esta transcripción
+};
+
+function setStatus(texto, tipo = ""){
+  $("statusTxt").textContent = texto;
+  $("dot").className = "dot " + tipo;
+}
+const setProgress = p => $("bar").style.width = Math.max(0, Math.min(100, p)) + "%";
+const fmtTiempo = s => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+/* ---------- Mensajes que llegan del motor de IA ---------- */
+function onEngine(m){
+  if (m.type === "info"){
+    console.info(m.text);
+  }
+  else if (m.type === "progress"){
+    setProgress(m.loaded / m.total * 100);
+    setStatus(`Descargando modelo… ${(m.loaded / 1048576).toFixed(0)} / ${(m.total / 1048576).toFixed(0)} MB`);
+  }
+  else if (m.type === "ready"){
+    state.modelReady = true; state.loading = false;
+    setProgress(100);
+    if (m.ms) $("kLoad").textContent = (m.ms / 1000).toFixed(1) + " s";
+    const modo = engine.mode === "worker" ? "hilo aparte" : "modo de respaldo en el hilo principal";
+    setStatus(`Modelo listo (${modo}). Todo se procesa en tu equipo.`, "ok");
+    $("btnLoad").disabled = true; $("btnLoad").textContent = "Modelo cargado";
+    // Si había un audio esperando, ahora sí se transcribe
+    if (state.pendiente){ const a = state.pendiente; state.pendiente = null; enviarATranscribir(a); }
+  }
+  else if (m.type === "partial"){
+    // Texto parcial mientras Whisper sigue trabajando
+    $("out").value = state.base + m.text.trim();
+  }
+  else if (m.type === "done"){
+    state.busy = false;
+    $("out").value = state.base + m.text;
+    const proc = m.ms / 1000;
+    $("kProc").textContent = proc.toFixed(1) + " s";
+    // Factor de velocidad: >1x significa que procesa más rápido que la duración del audio
+    $("kSpeed").textContent = proc > 0 ? (state.duracion / proc).toFixed(1) + "x" : "—";
+    setStatus("Transcripción lista. Puedes editar el texto y copiarlo.", "ok");
+    habilitar(true);
+  }
+  else if (m.type === "error"){
+    state.busy = false; state.loading = false;
+    setStatus("Error: " + m.message, "bad");
+    $("selModel").disabled = false;
+    habilitar(true);
+  }
+}
+
+async function cargarModelo(){
+  if (state.modelReady || state.loading) return;
+  state.loading = true;
+  $("selModel").disabled = true;    // no cambiar de modelo a mitad de la descarga
+  setStatus("Iniciando el motor de IA…");
+  await engine.ready;               // espera a saber si usamos Worker o modo de respaldo
+  if (engine.mode === "error") return;
+  setStatus("Preparando el modelo…");
+  engine.post({ type: "load", model: $("selModel").value });
+}
+
+function habilitar(on){
+  $("btnRec").disabled = !on;
+  $("file").disabled = !on;
+}
+
+/* ---------- Grabación con el micrófono ---------- */
+async function iniciarGrabacion(){
+  try{
+    // Pide permiso al usuario para usar el micrófono
+    state.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  }catch(err){
+    return setStatus("No se pudo acceder al micrófono: " + err.message + ". (¿Abriste la página con https o localhost?)", "bad");
+  }
+  cargarModelo();   // descarga el modelo MIENTRAS grabas, para ganar tiempo
+
+  // MediaRecorder graba el audio en trozos (chunks) que luego unimos
+  state.chunks = [];
+  state.recorder = new MediaRecorder(state.stream);
+  state.recorder.ondataavailable = e => { if (e.data.size) state.chunks.push(e.data); };
+  state.recorder.onstop = () => {
+    const blob = new Blob(state.chunks, { type: state.recorder.mimeType });
+    state.stream.getTracks().forEach(t => t.stop());   // apaga el micrófono
+    procesarBlob(blob);
+  };
+  state.recorder.start();
+
+  // Medidor de volumen: analiza la señal del micrófono en tiempo real
+  state.audioCtx = new AudioContext();
+  state.analyser = state.audioCtx.createAnalyser();
+  state.analyser.fftSize = 1024;
+  state.audioCtx.createMediaStreamSource(state.stream).connect(state.analyser);
+  const datos = new Float32Array(state.analyser.fftSize);
+  const dibujar = () => {
+    state.analyser.getFloatTimeDomainData(datos);
+    // RMS (raíz del promedio de los cuadrados) = volumen aproximado
+    let suma = 0; for (const v of datos) suma += v * v;
+    const rms = Math.sqrt(suma / datos.length);
+    $("level").style.width = Math.min(100, rms * 400) + "%";
+    state.raf = requestAnimationFrame(dibujar);
+  };
+  dibujar();
+
+  // Cronómetro
+  state.t0 = performance.now();
+  state.timerId = setInterval(() => $("timer").textContent = fmtTiempo((performance.now() - state.t0) / 1000), 250);
+
+  $("btnRec").classList.add("recording");
+  $("btnRec").textContent = "■ Detener";
+  setStatus(state.modelReady ? "Grabando… pulsa Detener cuando termines." : "Grabando… (el modelo se descarga en paralelo)");
+}
+
+function detenerGrabacion(){
+  state.recorder.stop();                 // dispara onstop -> procesarBlob
+  cancelAnimationFrame(state.raf);
+  clearInterval(state.timerId);
+  state.audioCtx.close();
+  $("level").style.width = "0";
+  $("btnRec").classList.remove("recording");
+  $("btnRec").textContent = "● Grabar";
+}
+
+/* ---------- Preparar el audio para Whisper ----------
+   Whisper necesita: un solo canal (mono), 16 000 muestras por segundo y
+   valores decimales (Float32Array). Un AudioContext configurado a 16 kHz
+   decodifica el archivo y lo convierte (remuestrea) automáticamente. */
+async function procesarBlob(blob){
+  $("player").src = URL.createObjectURL(blob);
+  $("player").style.display = "block";
+  habilitar(false);
+  setStatus("Preparando el audio…");
+  try{
+    const ctx = new AudioContext({ sampleRate: 16000 });
+    const buffer = await ctx.decodeAudioData(await blob.arrayBuffer());
+    await ctx.close();
+    let audio;
+    if (buffer.numberOfChannels === 1){
+      audio = buffer.getChannelData(0);
+    } else {
+      // Estéreo -> mono: promedio de los dos canales
+      const izq = buffer.getChannelData(0), der = buffer.getChannelData(1);
+      audio = new Float32Array(izq.length);
+      for (let i = 0; i < izq.length; i++) audio[i] = (izq[i] + der[i]) / 2;
+    }
+    state.duracion = buffer.duration;
+    $("kAudio").textContent = buffer.duration.toFixed(1) + " s";
+    if (state.modelReady) enviarATranscribir(audio);
+    else { state.pendiente = audio; cargarModelo(); setStatus("Audio listo. Esperando a que termine de cargar el modelo…"); }
+  }catch(err){
+    setStatus("No se pudo leer el audio: " + err.message, "bad");
+    habilitar(true);
+  }
+}
+
+function enviarATranscribir(audio){
+  state.busy = true;
+  // Si "agregar" está marcado, el texto nuevo se pone después del existente
+  const actual = $("out").value.trim();
+  state.base = ($("chkAppend").checked && actual) ? actual + "\n\n" : "";
+  if (!$("chkAppend").checked) $("out").value = "";
+  setStatus("Transcribiendo con Whisper en tu CPU…");
+  // En modo Worker, el segundo argumento "transfiere" el audio sin copiarlo (más rápido)
+  engine.post({ type: "transcribe", audio, language: $("selLang").value }, [audio.buffer]);
+}
+
+/* ---------- Copiar al portapapeles ----------
+   navigator.clipboard solo funciona en https o localhost; si falla, se usa
+   el método antiguo con un textarea invisible. */
+async function copiar(){
+  const texto = $("out").value;
+  if (!texto.trim()) return;
+  try{ await navigator.clipboard.writeText(texto); }
+  catch{
+    $("out").select(); document.execCommand("copy");
+    window.getSelection().removeAllRanges();
+  }
+  const b = $("btnCopy"), original = b.textContent;
+  b.textContent = "¡Copiado!";
+  setTimeout(() => b.textContent = original, 1500);
+}
+
+/* ---------- Eventos ----------
+   Conecta cada botón con su función. El botón de grabar alterna:
+   si está grabando, detiene; si no, empieza a grabar. */
+$("btnRec").onclick = () => (state.recorder && state.recorder.state === "recording") ? detenerGrabacion() : iniciarGrabacion();
+$("btnLoad").onclick = cargarModelo;
+$("btnCopy").onclick = copiar;
+$("btnClear").onclick = () => { $("out").value = ""; };
+$("file").onchange = e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  cargarModelo();
+  procesarBlob(f);
+  e.target.value = "";    // permite volver a elegir el mismo archivo
+};
+// Cambiar de modelo antes de cargarlo: solo actualiza el texto de ayuda
+$("selModel").onchange = () => setStatus("El modelo se descargará al grabar o al pulsar «Cargar modelo ahora».");
+
+// Comprobación inicial: algunos navegadores (o páginas sin https) no permiten grabar
+if (!navigator.mediaDevices?.getUserMedia){
+  setStatus("Este navegador no permite grabar audio aquí. Abre la página con https o localhost.", "bad");
+}
+</script>
+</body>
+</html>
