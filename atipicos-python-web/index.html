@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Piloto · Python en el navegador (Pyodide)</title>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.27.2/full/pyodide.js"></script>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--line:#e2e6ee;--text:#1d2330;--muted:#6b7385;--accent:#2f6fec;--ok:#1f9d6b;--bad:#d9534f;--warn:#c98a00}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+.wrap{max-width:960px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--muted);margin:0 0 16px;font-size:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.card h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 12px}
+#boot{display:flex;align-items:center;gap:10px;font-size:14px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--warn);flex:none}
+.dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}
+textarea,input[type=text]{width:100%;border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit;font-size:14px;background:#fbfcfe}
+textarea{min-height:90px;resize:vertical;font-family:ui-monospace,Consolas,monospace}
+.hint{font-size:12px;color:var(--muted);margin-top:6px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
+button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:10px 16px;font-size:14px;cursor:pointer}
+button:disabled{opacity:.4;cursor:not-allowed}
+button.ghost{background:#fff;border:1px solid var(--line);color:var(--text)}
+img.chart{width:100%;max-width:900px;display:block;margin:0 auto;border-radius:8px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:12px 0}
+.kpi{background:#f7f9fc;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.kpi b{display:block;font-size:16px}
+.kpi span{font-size:12px;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;max-height:220px;overflow:auto;padding:2px}
+.chip{font-family:ui-monospace,Consolas,monospace;font-size:12px;border:1px solid var(--line);border-radius:6px;padding:4px 7px;background:#f7f9fc}
+.chip i{font-style:normal;color:var(--muted);margin-right:4px}
+.chip.out{background:#fdecec;border-color:#f3b4b2;color:#a52a27;font-weight:600}
+.alert{font-size:14px;padding:10px 12px;border-radius:8px;background:#fdecec;color:#a52a27;margin-top:10px}
+.note{font-size:14px;padding:10px 12px;border-radius:8px;background:#eef4ff;color:#1e4fb8;margin-top:10px;line-height:1.5}
+.radios{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;margin-top:10px}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:12px}
+th,td{border-bottom:1px solid var(--line);padding:8px;text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+.hidden{display:none}
+details{font-size:13px}
+details summary{cursor:pointer;font-size:14px;font-weight:600}
+details pre{background:#0f1115;color:#d7dae0;padding:40px 12px 12px;border-radius:8px;overflow:auto;max-height:380px;font-size:12px;margin:0}
+.codetitle{font-size:14px;margin:18px 0 2px}
+.codebox{position:relative;margin-top:8px}
+.copy{position:absolute;top:8px;right:8px;font-size:12px;padding:5px 12px;background:#2a2f3a;color:#d7dae0;border:1px solid #3a404d;border-radius:6px}
+.copy.ok{background:var(--ok);border-color:var(--ok);color:#fff}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Piloto · Python ejecutándose en el navegador</h1>
+  <p class="sub">Pyodide (CPython compilado a WebAssembly) + numpy + matplotlib. Los cálculos y gráficos se hacen en tu equipo, sin servidor.</p>
+
+  <div class="card">
+    <div id="boot"><span class="dot" id="bootDot"></span><span id="bootTxt">Cargando Python en el navegador…</span></div>
+  </div>
+
+  <!-- 1. Datos -->
+  <div class="card">
+    <h2>1 · Datos</h2>
+    <textarea id="datos" placeholder="Ej: 12.5, 13.1, 14.2, 2.1, 13.8 …"></textarea>
+    <div class="hint">Separa con comas, punto y coma, espacios o saltos de línea (puedes pegar una columna de Excel). Usa <b>punto</b> como separador decimal.</div>
+    <div class="row">
+      <button id="btnAnalizar" disabled>Analizar atípicos (diagrama de cajas)</button>
+      <button class="ghost" id="btnEj1">Ejemplo continuo</button>
+      <button class="ghost" id="btnEj2">Ejemplo discreto</button>
+    </div>
+    <div id="errDatos" class="alert hidden"></div>
+  </div>
+
+  <!-- 2. Atípicos -->
+  <div class="card hidden" id="cardBox">
+    <h2>2 · Diagrama de cajas y atípicos</h2>
+    <img class="chart" id="imgBox" alt="Diagrama de cajas">
+    <div class="kpis" id="kpiBox"></div>
+    <div id="txtOut" class="note"></div>
+    <h2 style="margin-top:16px">Datos ordenados de menor a mayor (#orden: valor)</h2>
+    <div class="chips" id="chips"></div>
+  </div>
+
+  <!-- 3. Imputación -->
+  <div class="card hidden" id="cardImp">
+    <h2>3 · Tratamiento de datos</h2>
+    <input type="text" id="orden" placeholder="Números de orden a tratar. Ej: 1, 25  o  23-25 (déjalo vacío para no cambiar nada)">
+    <div class="row" style="margin-top:8px">
+      <button class="ghost" id="btnUsarOut">Usar los atípicos detectados</button>
+    </div>
+    <div class="radios">
+      <label><input type="radio" name="met" value="excluir" checked> Excluir</label>
+      <label><input type="radio" name="met" value="media"> Reemplazar por la media</label>
+      <label><input type="radio" name="met" value="mediana"> Reemplazar por la mediana</label>
+    </div>
+    <div class="hint">La media o mediana de reemplazo se calcula con los datos que <b>no</b> están seleccionados.</div>
+    <div class="row"><button id="btnImputar">Aplicar y graficar</button></div>
+    <div id="errImp" class="alert hidden"></div>
+  </div>
+
+  <!-- 4. Resultado -->
+  <div class="card hidden" id="cardRes">
+    <h2>4 · Distribución después del tratamiento</h2>
+    <img class="chart" id="imgDist" alt="Distribución">
+    <div id="txtRes" class="note"></div>
+    <table id="tabla"></table>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary>Ver el código Python (para Colab, Spyder o Jupyter)</summary>
+      <h3 class="codetitle">Bloque 1 · Funciones y lógica del procesamiento</h3>
+      <p class="hint">Es exactamente el código que corre en esta página. Ejecútalo primero: solo define las funciones.</p>
+      <div class="codebox">
+        <button class="copy" data-target="codeView">Copiar</button>
+        <pre id="codeView"></pre>
+      </div>
+      <h3 class="codetitle">Bloque 2 · Ejemplo con tus datos</h3>
+      <p class="hint">Se genera con los datos y el tratamiento que usaste en la página. Ejecútalo después del bloque 1.</p>
+      <div class="codebox">
+        <button class="copy" data-target="exampleView">Copiar</button>
+        <pre id="exampleView"># Analiza datos en la página para generar este bloque.</pre>
+      </div>
+      <div class="row"><button class="ghost" id="btnCopyAll">Copiar script completo (bloque 1 + bloque 2)</button></div>
+    </details>
+  </div>
+</div>
+
+<script type="text/python" id="pycode">
+# =====================================================================
+#  ANÁLISIS DE ATÍPICOS Y TRATAMIENTO DE DATOS
+#  Este mismo código corre en el navegador (Pyodide/WebAssembly),
+#  en Google Colab, en Jupyter o en Spyder, sin cambios.
+#
+#  Flujo general:
+#    1. parse_datos()   -> convierte el texto pegado en una lista de números
+#    2. analizar()      -> ordena, calcula cuartiles, detecta atípicos y
+#                          dibuja el diagrama de cajas
+#    3. imputar()       -> excluye o reemplaza los datos elegidos y
+#                          dibuja barras o histograma con los estadísticos
+#
+#  Las funciones principales devuelven un TEXTO JSON (no objetos de Python)
+#  porque así JavaScript lo puede leer fácilmente con JSON.parse().
+# =====================================================================
+
+import re          # expresiones regulares: para separar el texto por comas, espacios, etc.
+import io          # io.BytesIO: un "archivo en memoria" donde guardamos las imágenes
+import sys         # para saber en qué plataforma estamos corriendo
+import json        # para devolver los resultados como texto JSON
+import base64      # para convertir la imagen PNG en texto y poder enviarla al HTML
+from collections import Counter   # cuenta cuántas veces aparece cada valor (para la moda y las barras)
+
+import numpy as np                # cálculos numéricos: percentiles, media, desviación, etc.
+import matplotlib
+
+# En el navegador (Pyodide) no hay ventana donde dibujar, así que usamos el
+# backend "Agg", que dibuja solo en memoria. sys.platform vale "emscripten"
+# únicamente dentro de WebAssembly. En Colab o Spyder no se toca el backend,
+# para que los gráficos se vean normalmente.
+if sys.platform == "emscripten":
+    matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+# Colores usados en los gráficos (mismos tonos que la página)
+AZUL, ROJO, VERDE = "#2f6fec", "#d9534f", "#1f9d6b"
+
+
+# ---------------------------------------------------------------------
+#  UTILIDADES
+# ---------------------------------------------------------------------
+
+def fmt(v):
+    """Formatea un número con hasta 4 decimales y sin ceros sobrantes.
+    Ej: 13.6000 -> "13.6",  2.0 -> "2"."""
+    s = f"{float(v):.4f}".rstrip("0").rstrip(".")
+    return "0" if s == "-0" else s      # evita mostrar "-0"
+
+
+def parse_datos(txt):
+    """Convierte el texto ingresado en una lista de números (float).
+
+    Acepta como separador: coma, punto y coma, espacio, tabulación o salto
+    de línea (por eso funciona al pegar una columna de Excel).
+    Devuelve dos listas: los valores válidos y los textos que no son números.
+    """
+    vals, malos = [], []
+    # [,;\s]+ significa: "uno o más caracteres que sean coma, punto y coma o espacio"
+    for p in re.split(r"[,;\s]+", txt.strip()):
+        if not p:                 # se salta los pedazos vacíos
+            continue
+        try:
+            vals.append(float(p))     # intenta convertir a número
+        except ValueError:
+            malos.append(p)           # si no se puede, lo guarda para avisar al usuario
+    return vals, malos
+
+
+def cuartiles(x):
+    """Calcula Q1, mediana, Q3, el rango intercuartílico (RIC) y los límites
+    para detectar atípicos con la regla de Tukey (1.5 · RIC).
+
+    np.percentile usa interpolación lineal por defecto, el mismo método que
+    CUARTIL.INC de Excel, así que los resultados coinciden con tus hojas.
+    """
+    q1, med, q3 = np.percentile(x, [25, 50, 75])
+    iqr = q3 - q1                       # RIC: ancho de la caja
+    li = q1 - 1.5 * iqr                 # límite inferior: por debajo es atípico
+    ls = q3 + 1.5 * iqr                 # límite superior: por encima es atípico
+    return q1, med, q3, iqr, li, ls
+
+
+def estadisticos(x):
+    """Calcula los estadísticos descriptivos de una lista de números."""
+    x = np.asarray(x, dtype=float)
+
+    # MODA: contamos cuántas veces aparece cada valor.
+    # Se redondea a 10 decimales para que 0.1+0.2 y 0.3 cuenten como el mismo valor
+    # (los float tienen pequeños errores de representación).
+    c = Counter(np.round(x, 10))
+    fmax = max(c.values())              # frecuencia más alta
+    # Si todos aparecen una sola vez, no hay moda. Si varios empatan, hay varias modas.
+    modas = [] if fmax == 1 else sorted(v for v, f in c.items() if f == fmax)
+
+    return {
+        "n": int(len(x)),
+        "media": float(np.mean(x)),
+        "mediana": float(np.median(x)),
+        "modas": [float(m) for m in modas],
+        "frec_moda": int(fmax),
+        # ddof=1 -> desviación estándar MUESTRAL (divide entre n-1), como DESVEST.M en Excel
+        "desv": float(np.std(x, ddof=1)) if len(x) > 1 else 0.0,
+        "min": float(np.min(x)),
+        "max": float(np.max(x)),
+    }
+    # Nota: se usa float()/int() porque json.dumps no sabe convertir los tipos de numpy.
+
+
+def a_png(fig):
+    """Convierte una figura de matplotlib en una imagen PNG codificada en base64.
+
+    En vez de guardar un archivo en disco, se guarda en memoria (BytesIO) y se
+    convierte a texto con el prefijo "data:image/png;base64,". Ese texto se
+    puede poner directamente en el atributo src de una etiqueta <img> en HTML.
+    """
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=110, bbox_inches="tight")
+    plt.close(fig)        # libera la memoria de la figura
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+# ---------------------------------------------------------------------
+#  GRÁFICOS
+# ---------------------------------------------------------------------
+
+def grafico_cajas(orden, outl, titulo):
+    """Dibuja un diagrama de cajas horizontal.
+
+    orden : lista de datos ya ordenados de menor a mayor
+    outl  : conjunto con los NÚMEROS DE ORDEN (empezando en 1) de los atípicos
+    """
+    x = np.array(orden)
+    fig, ax = plt.subplots(figsize=(9, 2.9))
+
+    # Estilo de cada parte del diagrama: caja, mediana, bigotes y atípicos (fliers)
+    estilo = dict(whis=1.5, widths=0.45, patch_artist=True,
+                  boxprops=dict(facecolor="#dce7fd", edgecolor=AZUL),
+                  medianprops=dict(color=AZUL, linewidth=2),
+                  whiskerprops=dict(color=AZUL), capprops=dict(color=AZUL),
+                  flierprops=dict(marker="o", markerfacecolor=ROJO, markeredgecolor=ROJO, markersize=7))
+    # whis=1.5 -> los bigotes llegan hasta el último dato dentro de 1.5·RIC;
+    # lo que queda fuera se dibuja como punto rojo (atípico).
+
+    # matplotlib 3.10 cambió el parámetro para dibujar en horizontal.
+    # Probamos el nuevo y, si la versión instalada no lo reconoce, usamos el antiguo.
+    try:
+        ax.boxplot(x, orientation="horizontal", **estilo)   # matplotlib >= 3.10
+    except TypeError:
+        ax.boxplot(x, vert=False, **estilo)                  # versiones anteriores
+
+    # Puntos grises de los datos normales, con un pequeño desplazamiento vertical
+    # aleatorio ("jitter") para que no se encimen. La semilla 0 hace que siempre
+    # se dibuje igual.
+    rng = np.random.default_rng(0)
+    normales = [v for i, v in enumerate(orden, 1) if i not in outl]
+    ax.scatter(normales, 1 + rng.uniform(-0.12, 0.12, len(normales)),
+               s=12, color="#7a8699", alpha=.6, zorder=3)
+
+    # Etiqueta "#n" sobre cada atípico, alternando arriba y abajo para que no choquen
+    for k, i in enumerate(sorted(outl)):
+        ax.annotate(f"#{i}", (orden[i - 1], 1), xytext=(0, 14 if k % 2 == 0 else -20),
+                    textcoords="offset points", ha="center", fontsize=9, color=ROJO, fontweight="bold")
+
+    # Limpieza visual: sin eje Y y sin bordes innecesarios
+    ax.set_yticks([])
+    ax.set_title(titulo, fontsize=11)
+    ax.grid(axis="x", alpha=.3)
+    for s in ("top", "right", "left"):
+        ax.spines[s].set_visible(False)
+    return a_png(fig)
+
+
+def grafico_distribucion(x):
+    """Elige automáticamente el tipo de gráfico:
+       - 10 valores distintos o menos -> gráfico de BARRAS (frecuencia de cada valor)
+       - más de 10 valores distintos  -> HISTOGRAMA (agrupa en clases)
+    Devuelve la imagen y un texto que describe el gráfico elegido.
+    """
+    x = np.asarray(x, dtype=float)
+    distintos = np.unique(np.round(x, 10))   # valores únicos, ordenados
+    est = estadisticos(x)
+    fig, ax = plt.subplots(figsize=(9, 3.8))
+
+    if len(distintos) <= 10:
+        # --- Datos con pocos valores distintos: se tratan como categorías ---
+        c = Counter(np.round(x, 10))
+        etiquetas = [fmt(v) for v in distintos]
+        frec = [c[v] for v in distintos]
+        barras = ax.bar(etiquetas, frec, color=AZUL, alpha=.85)
+        ax.bar_label(barras, fontsize=9)      # escribe la frecuencia encima de cada barra
+        ax.set_xlabel("Valor")
+        tipo = f"barras ({len(distintos)} valores distintos)"
+    else:
+        # --- Muchos valores distintos: histograma ---
+        # Regla de Sturges para el número de clases: k = log2(n) + 1, redondeado hacia arriba
+        k = int(np.ceil(np.log2(len(x)) + 1))
+        ax.hist(x, bins=k, color=AZUL, alpha=.8, edgecolor="white")
+        # Líneas verticales de media (roja) y mediana (verde punteada)
+        ax.axvline(est["media"], color=ROJO, linewidth=2, label=f"Media {fmt(est['media'])}")
+        ax.axvline(est["mediana"], color=VERDE, linewidth=2, linestyle="--", label=f"Mediana {fmt(est['mediana'])}")
+        ax.legend(frameon=False, fontsize=9)
+        ax.set_xlabel("Valor")
+        tipo = f"histograma ({k} clases por la regla de Sturges, {len(distintos)} valores distintos)"
+
+    ax.set_ylabel("Frecuencia")
+    ax.grid(axis="y", alpha=.3)
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    ax.set_title("Gráfico de barras (frecuencia por valor)" if tipo.startswith("barras") else "Histograma", fontsize=11)
+    return a_png(fig), tipo
+
+
+# ---------------------------------------------------------------------
+#  LÓGICA PRINCIPAL (estas son las funciones que llama la página)
+# ---------------------------------------------------------------------
+
+def detectar(orden):
+    """Devuelve los números de orden (desde 1) de los atípicos y los cuartiles."""
+    q1, med, q3, iqr, li, ls = cuartiles(orden)
+    # enumerate(orden, 1) recorre los datos dando (1, valor1), (2, valor2), ...
+    outl = [i for i, v in enumerate(orden, 1) if v < li or v > ls]
+    return outl, dict(q1=float(q1), mediana=float(med), q3=float(q3),
+                      iqr=float(iqr), li=float(li), ls=float(ls))
+
+
+def analizar(txt):
+    """PASO 1 · Botón "Analizar atípicos".
+    Recibe el texto de la caja de datos y devuelve un JSON con:
+      orden    -> datos ordenados de menor a mayor
+      outliers -> números de orden de los atípicos
+      q        -> cuartiles y límites
+      malos    -> textos que no se pudieron leer como números
+      png      -> diagrama de cajas en base64
+    """
+    vals, malos = parse_datos(txt)
+    if len(vals) < 4:
+        # Con menos de 4 datos los cuartiles no tienen mucho sentido
+        return json.dumps({"error": "Ingresa al menos 4 valores numéricos.", "malos": malos})
+    orden = sorted(vals)                # la numeración #1, #2... sigue este orden
+    outl, q = detectar(orden)
+    png = grafico_cajas(orden, set(outl), f"Diagrama de cajas (n = {len(orden)})")
+    return json.dumps({"orden": orden, "outliers": outl, "q": q, "malos": malos, "png": png})
+
+
+def parse_orden(s, n):
+    """Lee los números de orden que escribe el usuario, ej: "1, 5, 10-12".
+    Devuelve el conjunto de números válidos (entre 1 y n) y una lista de errores.
+    """
+    s = re.sub(r"\s*-\s*", "-", s.strip())     # "10 - 12" -> "10-12" (quita espacios alrededor del guion)
+    sel, errores = set(), []                   # set: evita repetidos si alguien escribe "3, 3"
+    for p in re.split(r"[,;\s]+", s):
+        if not p:
+            continue
+        m = re.fullmatch(r"(\d+)-(\d+)", p)    # ¿es un rango tipo "10-12"?
+        if m:
+            a, b = sorted((int(m.group(1)), int(m.group(2))))   # acepta también "12-10"
+            rango = range(a, b + 1)
+        elif p.isdigit():                      # ¿es un número suelto?
+            rango = [int(p)]
+        else:
+            errores.append(p); continue        # texto inválido
+        for i in rango:
+            # Agrega el número si está dentro del rango 1..n; si no, lo marca como error
+            (sel.add(i) if 1 <= i <= n else errores.append(str(i)))
+    return sel, errores
+
+
+def imputar(txt, orden_txt, metodo):
+    """PASO 2 · Botón "Aplicar y graficar".
+    txt       : texto con los datos originales
+    orden_txt : números de orden a tratar, ej "1, 30"
+    metodo    : "excluir", "media" o "mediana"
+    Devuelve un JSON con los estadísticos antes y después, y el gráfico.
+    """
+    vals, _ = parse_datos(txt)
+    orden = sorted(vals)
+    n = len(orden)
+    sel, errores = parse_orden(orden_txt, n)
+    if errores:
+        return json.dumps({"error": f"Números de orden no válidos (deben estar entre 1 y {n}): {', '.join(errores)}"})
+
+    # "resto" = los datos que NO fueron seleccionados.
+    # Con ellos se calcula la media/mediana de reemplazo, para que los atípicos
+    # no contaminen el valor con el que se van a reemplazar.
+    resto = [v for i, v in enumerate(orden, 1) if i not in sel]
+    if len(resto) < 2:
+        return json.dumps({"error": "Quedarían muy pocos datos. Selecciona menos valores."})
+
+    reemplazo = None
+    if not sel or metodo == "excluir":
+        # Excluir: simplemente nos quedamos con el resto (n disminuye).
+        # Si no se seleccionó nada, "resto" son todos los datos originales.
+        nuevos = resto
+    else:
+        # Reemplazar: n se mantiene igual; los seleccionados toman el valor de
+        # la media o la mediana del resto.
+        reemplazo = float(np.mean(resto) if metodo == "media" else np.median(resto))
+        nuevos = [reemplazo if i in sel else v for i, v in enumerate(orden, 1)]
+
+    png, tipo = grafico_distribucion(nuevos)
+
+    # Se vuelven a buscar atípicos con los datos tratados: al cambiar los datos
+    # cambian los cuartiles, y pueden aparecer atípicos que antes no lo eran.
+    outl_post, _ = detectar(sorted(nuevos))
+
+    return json.dumps({
+        "antes": estadisticos(orden),
+        "despues": estadisticos(nuevos),
+        "seleccion": sorted(sel),
+        "valores_sel": [orden[i - 1] for i in sorted(sel)],   # i-1 porque las listas empiezan en 0
+        "reemplazo": reemplazo,
+        "metodo": metodo,
+        "tipo": tipo,
+        "png": png,
+        "outliers_post": len(outl_post),
+    })
+</script>
+
+<script>
+const $ = id => document.getElementById(id);
+const EJ1 = "12.5, 13.1, 14.2, 13.8, 12.9, 15.0, 14.6, 13.3, 12.7, 14.1, 13.9, 13.5, 14.8, 12.2, 13.0, 14.4, 13.7, 2.1, 13.2, 14.0, 13.6, 25.8, 12.8, 14.3, 13.4, 13.6, 14.9, 12.6, 13.6, 14.2";
+const EJ2 = "3, 2, 4, 3, 3, 5, 2, 3, 4, 4, 3, 2, 1, 3, 4, 5, 3, 12, 4, 3, 2, 3";
+let py = null, fnAnalizar = null, fnImputar = null, ultimo = null, ultimaImp = null;
+
+/* ---------- Bloque 2: script de ejemplo ----------
+   Arma un texto con código Python usando los datos actuales de la página.
+   JSON.stringify convierte el texto en un literal entre comillas que también
+   es válido en Python (escapa comillas y saltos de línea). */
+function generarEjemplo(){
+  if (!ultimo) return;
+  const ahora = new Date().toLocaleString("es-PE");
+  const datosPy = JSON.stringify($("datos").value.trim());   // literal válido en Python
+  const ordenPy = JSON.stringify(ultimaImp ? ultimaImp.orden : ultimo.outliers.join(", "));
+  const metodo  = ultimaImp ? ultimaImp.metodo : "excluir";
+  const nota    = ultimaImp ? "tratamiento que aplicaste en la página"
+                            : "aún no aplicaste un tratamiento: se proponen los atípicos detectados";
+  $("exampleView").textContent =
+`# ===== Ejemplo generado desde index.html (${ahora}) =====
+# Ejecuta antes el bloque 1 (funciones).
+
+def ver(png):
+    """Muestra una imagen PNG en base64 en Colab/Jupyter/Spyder o en una ventana de matplotlib."""
+    img = base64.b64decode(png.split(",", 1)[1])
+    try:
+        from IPython import get_ipython
+        from IPython.display import Image, display
+        if get_ipython() is not None:
+            display(Image(data=img))
+            return
+    except ImportError:
+        pass
+    import matplotlib.image as mpimg
+    plt.figure(figsize=(10, 4))
+    plt.imshow(mpimg.imread(io.BytesIO(img), format="png"))
+    plt.axis("off")
+    plt.show()
+
+datos = ${datosPy}
+
+# ---------- 1. Diagrama de cajas y atípicos ----------
+r = json.loads(analizar(datos))
+if "error" in r:
+    print(r["error"])
+else:
+    print(f"n = {len(r['orden'])}")
+    print("Cuartiles:", {k: round(v, 4) for k, v in r["q"].items()})
+    print("Atípicos (#orden, valor):", [(i, r["orden"][i - 1]) for i in r["outliers"]])
+    ver(r["png"])
+
+# ---------- 2. Tratamiento (${nota}) ----------
+orden_tratar = ${ordenPy}     # números de orden, ej: "1, 30" o "28-30"
+metodo = "${metodo}"          # "excluir", "media" o "mediana"
+
+s = json.loads(imputar(datos, orden_tratar, metodo))
+if "error" in s:
+    print(s["error"])
+else:
+    print("Gráfico:", s["tipo"])
+    print(f"{'':>8}  {'Original':>14}  {'Después':>14}")
+    for k in ("n", "media", "mediana", "desv", "min", "max"):
+        print(f"{k:>8}  {fmt(s['antes'][k]):>14}  {fmt(s['despues'][k]):>14}")
+    modas = lambda e: ", ".join(fmt(m) for m in e["modas"]) or "sin moda"
+    print(f"{'moda':>8}  {modas(s['antes']):>14}  {modas(s['despues']):>14}")
+    ver(s["png"])
+`;
+}
+
+/* ---------- Copiar al portapapeles ----------
+   navigator.clipboard solo funciona en https o localhost. Si falla, se usa
+   el método antiguo: un textarea invisible + execCommand("copy"). */
+async function copiar(texto, boton){
+  try{
+    await navigator.clipboard.writeText(texto);
+  }catch{
+    const ta = document.createElement("textarea");
+    ta.value = texto; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    document.execCommand("copy"); ta.remove();
+  }
+  const original = boton.textContent;
+  boton.textContent = "¡Copiado!"; boton.classList.add("ok");
+  setTimeout(() => { boton.textContent = original; boton.classList.remove("ok"); }, 1500);
+}
+document.querySelectorAll(".copy").forEach(b =>
+  b.addEventListener("click", () => copiar($(b.dataset.target).textContent, b)));
+document.getElementById("btnCopyAll").addEventListener("click", e =>
+  copiar($("codeView").textContent + "\n\n" + $("exampleView").textContent, e.currentTarget));
+
+const fmt = v => (v === null || v === undefined || Number.isNaN(v)) ? "—"
+  : Number(v).toFixed(4).replace(/\.?0+$/, "").replace(/^-0$/, "0");
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const show = (id, on = true) => $(id).classList.toggle("hidden", !on);
+function err(id, msg){ $(id).textContent = msg || ""; show(id, !!msg); }
+
+/* =====================================================================
+   ARRANQUE: carga Python dentro del navegador
+   ---------------------------------------------------------------------
+   1. loadPyodide()    descarga el intérprete de Python compilado a
+                       WebAssembly (el navegador lo guarda en caché).
+   2. loadPackage()    descarga numpy y matplotlib ya compilados para WASM.
+   3. runPython()      ejecuta el código del <script type="text/python">:
+                       solo DEFINE las funciones, todavía no analiza nada.
+   4. globals.get()    trae una función de Python a JavaScript para poder
+                       llamarla como si fuera una función de JS.
+   ===================================================================== */
+async function boot(){
+  $("codeView").textContent = $("pycode").textContent.trim();   // muestra el código en el bloque 1
+  const t0 = performance.now();                                  // para medir el tiempo de carga
+  try{
+    $("bootTxt").textContent = "Descargando el intérprete de Python (WebAssembly)…";
+    py = await loadPyodide();
+    $("bootTxt").textContent = "Cargando numpy y matplotlib…";
+    await py.loadPackage(["numpy", "matplotlib"]);
+    $("bootTxt").textContent = "Preparando funciones…";
+    py.runPython($("pycode").textContent);
+    // Desde aquí, fnAnalizar(texto) en JS ejecuta analizar(texto) en Python
+    fnAnalizar = py.globals.get("analizar");
+    fnImputar = py.globals.get("imputar");
+    const ver = py.runPython("import sys; sys.version.split()[0]");
+    const secs = ((performance.now() - t0) / 1000).toFixed(1);
+    $("bootDot").className = "dot ok";
+    $("bootTxt").innerHTML = `Python ${esc(ver)} listo en tu navegador (cargó en ${secs} s). Las próximas visitas cargan desde la caché.`;
+    $("btnAnalizar").disabled = false;
+  }catch(e){
+    console.error(e);
+    $("bootDot").className = "dot bad";
+    $("bootTxt").textContent = "No se pudo cargar Python: " + (e?.message || e);
+  }
+}
+
+/* =====================================================================
+   PASO 1 · Botón "Analizar atípicos"
+   JS envía el texto a Python -> Python devuelve un JSON (texto) ->
+   JSON.parse lo convierte en objeto de JS -> se pinta en la página.
+   ===================================================================== */
+function analizar(){
+  err("errDatos"); show("cardRes", false);   // limpia errores y oculta resultados anteriores
+  const t0 = performance.now();
+  let r;
+  // Aquí ocurre el puente JS -> Python
+  try{ r = JSON.parse(fnAnalizar($("datos").value)); }
+  catch(e){ console.error(e); return err("errDatos", "Error en Python: " + e.message); }
+  if (r.error){
+    show("cardBox", false); show("cardImp", false);
+    return err("errDatos", r.error + (r.malos?.length ? ` Valores no reconocidos: ${r.malos.join(", ")}` : ""));
+  }
+  if (r.malos.length) err("errDatos", `Se ignoraron valores no numéricos: ${r.malos.join(", ")}`);
+  ultimo = r;
+  const ms = Math.round(performance.now() - t0);
+
+  // La imagen llega como texto "data:image/png;base64,..." y se usa directo como src
+  $("imgBox").src = r.png;
+  const q = r.q;
+  // Tarjetas con los cuartiles y límites
+  $("kpiBox").innerHTML = [
+    ["n", r.orden.length], ["Q1", fmt(q.q1)], ["Mediana", fmt(q.mediana)], ["Q3", fmt(q.q3)],
+    ["RIC (Q3−Q1)", fmt(q.iqr)], ["Límite inferior", fmt(q.li)], ["Límite superior", fmt(q.ls)]
+  ].map(([k, v]) => `<div class="kpi"><b>${v}</b><span>${k}</span></div>`).join("");
+
+  const outSet = new Set(r.outliers);
+  $("txtOut").innerHTML = r.outliers.length
+    ? `<b>${r.outliers.length} dato(s) atípico(s)</b> fuera de [Q1 − 1.5·RIC, Q3 + 1.5·RIC]: ` +
+      r.outliers.map(i => `#${i} (${fmt(r.orden[i - 1])})`).join(", ") +
+      `<br><span style="font-size:12px">Calculado en Python en ${ms} ms.</span>`
+    : `No se detectaron datos atípicos con el criterio de 1.5·RIC. <span style="font-size:12px">(${ms} ms)</span>`;
+
+  // Lista de datos ordenados: k empieza en 0, por eso el número de orden es k + 1
+  $("chips").innerHTML = r.orden.map((v, k) =>
+    `<span class="chip ${outSet.has(k + 1) ? "out" : ""}"><i>#${k + 1}</i>${fmt(v)}</span>`).join("");
+
+  show("cardBox"); show("cardImp");
+  $("orden").value = "";
+  err("errImp");
+  ultimaImp = null;
+  generarEjemplo();
+}
+
+/* =====================================================================
+   PASO 2 · Botón "Aplicar y graficar"
+   Envía a Python: datos, números de orden a tratar y método elegido.
+   ===================================================================== */
+function imputar(){
+  err("errImp");
+  const metodo = document.querySelector('input[name="met"]:checked').value;   // radio marcado
+  let r;
+  try{ r = JSON.parse(fnImputar($("datos").value, $("orden").value, metodo)); }
+  catch(e){ console.error(e); return err("errImp", "Error en Python: " + e.message); }
+  if (r.error){ show("cardRes", false); return err("errImp", r.error); }
+
+  // Guarda lo aplicado para generar el bloque 2 (script de ejemplo)
+  ultimaImp = { orden: $("orden").value.trim(), metodo };
+  generarEjemplo();
+  $("imgDist").src = r.png;
+  let txt;
+  if (!r.seleccion.length) txt = "Sin tratamiento: se grafican los datos originales.";
+  else if (r.metodo === "excluir")
+    txt = `Se excluyeron ${r.seleccion.length} dato(s): ` + r.seleccion.map((i, k) => `#${i} (${fmt(r.valores_sel[k])})`).join(", ") + ".";
+  else
+    txt = `Se reemplazaron ${r.seleccion.length} dato(s) (` + r.seleccion.map(i => "#" + i).join(", ") +
+          `) por la ${r.metodo} del resto: <b>${fmt(r.reemplazo)}</b>.`;
+  txt += `<br>Tipo de gráfico elegido: ${esc(r.tipo)}.`;
+  if (r.outliers_post) txt += `<br>Ojo: con los datos tratados, el criterio de 1.5·RIC ahora marca ${r.outliers_post} atípico(s) nuevo(s), porque cambiaron los cuartiles.`;
+  $("txtRes").innerHTML = txt;
+
+  const a = r.antes, d = r.despues;
+  const moda = s => s.modas.length ? s.modas.map(fmt).join(", ") + ` (f = ${s.frec_moda})` : "Sin moda (todos distintos)";
+  const filas = [
+    ["n", a.n, d.n], ["Media", fmt(a.media), fmt(d.media)], ["Mediana", fmt(a.mediana), fmt(d.mediana)],
+    ["Moda", moda(a), moda(d)], ["Desv. estándar (muestral)", fmt(a.desv), fmt(d.desv)],
+    ["Mínimo", fmt(a.min), fmt(d.min)], ["Máximo", fmt(a.max), fmt(d.max)]
+  ];
+  $("tabla").innerHTML = `<tr><th>Estadístico</th><th>Original</th><th>Después del tratamiento</th></tr>` +
+    filas.map(f => `<tr><td>${f[0]}</td><td>${f[1]}</td><td><b>${f[2]}</b></td></tr>`).join("");
+  show("cardRes");
+  $("cardRes").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+$("btnAnalizar").onclick = analizar;
+$("btnImputar").onclick = imputar;
+$("btnEj1").onclick = () => { $("datos").value = EJ1; if (fnAnalizar) analizar(); };
+$("btnEj2").onclick = () => { $("datos").value = EJ2; if (fnAnalizar) analizar(); };
+$("btnUsarOut").onclick = () => { if (ultimo) $("orden").value = ultimo.outliers.join(", "); };
+$("datos").addEventListener("input", () => { show("cardBox", false); show("cardImp", false); show("cardRes", false); });
+
+boot();
+</script>
+</body>
+</html>
