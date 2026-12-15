@@ -1,0 +1,974 @@
+<!DOCTYPE html>
+<!--
+  =====================================================================
+  PILOTO PSI · Deriva de datos en el tiempo
+  RBT Digital Solutions · Portafolio Web Analytics · versión 2.3 (dic 2026)
+  =====================================================================
+  ¿Qué resuelve?
+    Un modelo predictivo (por ejemplo, un score de riesgo) se desarrolla con
+    los datos de un rango de fechas (la "base"). Con el tiempo los clientes
+    cambian, llegan campos vacíos o columnas que ya no se alimentan, y el
+    modelo pierde precisión. Este piloto mide ese cambio con el PSI
+    (Population Stability Index), mes a mes o en ventanas de 3, 6 o 12 meses.
+
+  ¿Cómo está armado? (un solo archivo, sin servidor)
+    1. HTML ........ las 6 tarjetas de la interfaz.
+    2. CSS ......... estilos (semáforo, mapa de calor, editor de código).
+    3. Python ...... corre en el navegador con Pyodide (WebAssembly):
+         - pyNucleo:  cálculo del PSI (es el mismo código que se descarga
+                      para Colab/Spyder, así la web y Python dan lo mismo).
+         - pyEjemplo: genera la cartera de créditos de ejemplo.
+         - pyPuente:  funciones que JavaScript llama y que devuelven JSON.
+    4. JavaScript .. controla la interfaz y dibuja con Chart.js.
+
+  Librerías externas (CDN): Pyodide 0.26 (Python + pandas),
+  Chart.js 4 (gráficos) y highlight.js 11 (colores del código).
+
+  Publicarlo: basta subir este index.html a una carpeta del hosting
+  (por ejemplo public_html/pilotos/psi/). Los datos del usuario no se
+  envían a ningún servidor: todo se procesa en su propio navegador.
+  =====================================================================
+-->
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Piloto PSI · Deriva de datos en el tiempo</title>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<style>
+  /* Paleta: --t-* son los fondos suaves del semáforo en el mapa de calor */
+  :root{
+    --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#667085; --line:#e4e7ec;
+    --accent:#257de0; --ok:#12a150; --warn:#d99100; --bad:#d63b3b; --gray:#98a2b3;
+    --t-ok:#dcf3e5; --t-warn:#fcefcc; --t-bad:#f9d9d9; --t-gray:#e9ebef;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.45}
+  header{padding:22px 28px 10px}
+  header h1{margin:0;font-size:22px}
+  header p{margin:4px 0 0;color:var(--muted);max-width:900px}
+  main{padding:10px 28px 40px;display:grid;gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;min-width:0}
+  .card h2{margin:0 0 10px;font-size:15px}
+  .row{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end}
+  .field{display:flex;flex-direction:column;gap:4px}
+  .field label{font-size:12px;color:var(--muted)}
+  button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:8px 14px;font-size:13px;cursor:pointer}
+  button.sec{background:#fff;color:var(--ink);border:1px solid var(--line)}
+  button:disabled{opacity:.5;cursor:default}
+  select,input[type=file]{font-size:13px}
+  select{padding:5px 6px;border:1px solid var(--line);border-radius:6px;background:#fff}
+  #estado{font-size:13px;color:var(--muted)} #estado.listo{color:var(--ok)} #estado.error{color:var(--bad)}
+  .nota{font-size:12px;color:var(--muted)}
+  .info{background:#f2f6fd;border-radius:8px;padding:8px 12px;font-size:13px;margin-top:12px}
+  /* Desplegables de tipo: nombre a la izquierda (con "…" si es largo) y selector fijo a la derecha */
+  .tipos{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:6px 20px}
+  .tipos .field{flex-direction:row;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px dashed var(--line);padding:4px 0;min-width:0}
+  .tipos label{font-size:13px;color:var(--ink);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tipos select{flex:0 0 165px;width:165px}
+  .scroll{overflow-x:auto}
+  table{border-collapse:collapse;width:100%}
+  th,td{padding:6px 8px;border-bottom:1px solid var(--line);font-size:13px;text-align:left}
+  th{font-size:12px;color:var(--muted);font-weight:600}
+  .num{text-align:right;font-variant-numeric:tabular-nums}
+  /* Mapa de calor: la primera columna (variable) queda fija al desplazar horizontalmente */
+  table.mapa th, table.mapa td{text-align:center;white-space:nowrap;font-size:12px;padding:5px 6px;border:2px solid #fff}
+  table.mapa th:first-child, table.mapa td:first-child{text-align:left;position:sticky;left:0;background:#fff;z-index:1}
+  table.mapa td.c{cursor:pointer;font-variant-numeric:tabular-nums;border-radius:4px}
+  table.mapa td.c:hover{outline:2px solid var(--ink)}
+  table.mapa td.marcada{outline:2px solid var(--accent)}
+  table.mapa tr.selrow td:first-child{font-weight:700;color:var(--accent)}
+  table.mapa td.var{cursor:pointer}
+  .estable{background:var(--t-ok)} .vigilar{background:var(--t-warn)} .critico{background:var(--t-bad)} .vacio{background:var(--t-gray)} .sin_datos{background:#fff;color:var(--muted)}
+  .leyenda{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-bottom:8px}
+  .leyenda i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-3px;margin-right:4px}
+  .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+  @media (max-width:980px){.grid2{grid-template-columns:1fr}}
+  .barraVentana{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+  .barraVentana input[type=range]{flex:1;min-width:200px}
+  .pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600;color:#fff}
+  .pill.estable{background:var(--ok)} .pill.vigilar{background:var(--warn)} .pill.critico{background:var(--bad)} .pill.vacio,.pill.sin_datos{background:var(--gray);color:#fff}
+  /* Editor oscuro estilo VS Code para el código Python generado */
+  .editor{background:#282c34;border-radius:10px;overflow:hidden}
+  .editor .barra{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#21252b;color:#9da5b4;font-size:12px}
+  .editor .barra i{width:11px;height:11px;border-radius:50%;display:inline-block}
+  .editor .barra span{margin-left:6px;font-family:ui-monospace,Consolas,monospace}
+  .editor .barra button{margin-left:auto;padding:4px 10px;font-size:12px;background:#3a3f4b}
+  .editor .barra button + button{margin-left:0}
+  .editor pre{margin:0;max-height:460px;overflow:auto}
+  .editor pre code.hljs{padding:14px 16px;font-family:ui-monospace,Consolas,"Cascadia Code",monospace;font-size:12.5px;line-height:1.5;background:#282c34;color:#abb2bf}
+  .oculto{display:none}
+  a{color:var(--accent)}
+  h3{font-size:13px;margin:0 0 6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Piloto PSI · ¿Cambió la distribución de mis datos en el tiempo?</h1>
+  <p>Defines el rango de fechas con el que se desarrolló el modelo (base) y el piloto evalúa hacia adelante en ventanas de 1, 3, 6 o 12 meses con el índice de estabilidad poblacional (PSI). Todo corre con Python (pandas) dentro de tu navegador; tus datos no salen de tu computadora.</p>
+</header>
+
+<main>
+  <!-- 1. Datos: data de ejemplo o CSV propio (una tabla con columna de fecha) -->
+  <section class="card">
+    <h2>1. Datos</h2>
+    <div class="row">
+      <button id="btnEjemplo" disabled>Usar data de ejemplo (créditos 2022–2026)</button>
+      <div class="field">
+        <label>O carga tu CSV (una sola tabla con una columna de fecha)</label>
+        <input type="file" id="fileCSV" accept=".csv,.txt" disabled>
+      </div>
+    </div>
+    <p id="estado">Cargando Python (Pyodide + pandas)… la primera vez puede tardar 10 a 30 segundos.</p>
+    <p class="nota" id="descarga"></p>
+  </section>
+
+  <!-- 2. Periodos: base del modelo, tamaño de ventana y contra qué se compara -->
+  <section class="card oculto" id="cardPeriodo">
+    <h2>2. Base del modelo y ventanas de evaluación</h2>
+    <div class="row">
+      <div class="field"><label>Columna de fecha</label><select id="colFecha"></select></div>
+      <div class="field"><label>Base (modelamiento) desde</label><select id="baseIni"></select></div>
+      <div class="field"><label>Base hasta</label><select id="baseFin"></select></div>
+      <div class="field"><label>Evaluar en ventanas de</label>
+        <select id="tam"><option value="1">1 mes</option><option value="2">2 meses</option><option value="3" selected>3 meses</option><option value="6">6 meses</option><option value="12">12 meses</option></select></div>
+      <div class="field"><label>Comparar cada ventana contra</label>
+        <select id="modo"><option value="base">La base del modelo (fija)</option><option value="anterior">La ventana anterior</option></select></div>
+      <div class="field"><label>Tramos (continuas)</label>
+        <select id="nTramos"><option>5</option><option selected>10</option><option>20</option></select></div>
+    </div>
+    <div class="info" id="resumenPeriodo"></div>
+    <div style="height:10px"></div>
+    <h3>Filas por mes</h3>
+    <div class="leyenda"><span><i style="background:#c4c9d1"></i>Fuera del análisis (anterior a la base)</span><span><i style="background:#1b64be"></i>Base</span><span><i style="background:#84b9f3"></i>Evaluación</span></div>
+    <div style="height:130px"><canvas id="gMeses"></canvas></div>
+  </section>
+
+  <!-- 3. Tipos: un desplegable por cada columna del CSV (se generan desde JS) -->
+  <section class="card oculto" id="cardTipos">
+    <h2>3. Tipo de cada variable <span class="nota">(detectado automáticamente; cámbialo si no corresponde)</span></h2>
+    <div class="tipos" id="tipos"></div>
+    <p class="nota">Continua: tramos por deciles de la base (cortes fijos). Discreta y ordinal: cada valor es un tramo, ordenado. Nominal: cada categoría es un tramo. Categorías con menos de 5% en la base van a «Otros» y los vacíos al tramo «Faltante». «Excluir» deja fuera IDs o textos libres.</p>
+  </section>
+
+  <!-- 4. Mapa de calor: PSI de cada variable (filas) en cada ventana (columnas) -->
+  <section class="card oculto" id="cardMapa">
+    <h2>4. Mapa de estabilidad: PSI por variable y ventana</h2>
+    <div class="leyenda">
+      <span><i class="estable"></i>Estable (&lt; 0,10)</span><span><i class="vigilar"></i>Vigilar (0,10 – 0,25)</span>
+      <span><i class="critico"></i>Crítico (&gt; 0,25)</span><span><i class="vacio"></i>Campo vacío en la ventana</span>
+      <span>* ventana incompleta</span>
+    </div>
+    <div class="scroll"><table class="mapa" id="mapa"></table></div>
+    <p class="nota">Haz clic en una celda para ver la distribución de esa variable en esa ventana.</p>
+  </section>
+
+  <!-- 5. Detalle de la variable elegida: evolución, distribución y aporte por tramo -->
+  <section class="card oculto" id="cardDetalle">
+    <h2 id="tituloDetalle">Detalle</h2>
+    <div class="grid2">
+      <div>
+        <h3>Evolución del PSI</h3>
+        <div style="height:260px"><canvas id="gPSI"></canvas></div>
+        <p class="nota">La línea azul es la variable elegida; las grises son las demás variables, como contexto.</p>
+      </div>
+      <div>
+        <h3>Distribución por tramos en cada ventana (100%)</h3>
+        <div style="height:260px"><canvas id="gApilado"></canvas></div>
+      </div>
+    </div>
+    <div style="height:16px"></div>
+    <div class="barraVentana">
+      <b>Ventana:</b>
+      <input type="range" id="slVentana" min="0" max="0" value="0">
+      <span id="lblVentana"></span>
+      <button class="sec" id="btnPlay">▶ Recorrer</button>
+    </div>
+    <div class="grid2">
+      <div>
+        <h3 id="tituloComp">Distribución: referencia vs ventana</h3>
+        <div style="height:280px"><canvas id="gComp"></canvas></div>
+        <p class="nota" id="notaComp"></p>
+      </div>
+      <div>
+        <h3>Aporte de cada tramo al PSI</h3>
+        <table><thead><tr><th>Tramo</th><th class="num">% referencia</th><th class="num">% ventana</th><th class="num">Aporte</th></tr></thead><tbody id="tablaTramos"></tbody></table>
+        <p class="nota">PSI = Σ (%ventana − %ref) × ln(%ventana / %ref). Los tramos en 0% se reemplazan por 0,0001.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. Código Python equivalente para Colab o Spyder -->
+  <section class="card oculto" id="cardCodigo">
+    <h2>6. Código Python para Colab o Spyder</h2>
+    <p class="nota" id="notaCodigo"></p>
+    <div class="editor">
+      <div class="barra"><i style="background:#ff5f56"></i><i style="background:#ffbd2e"></i><i style="background:#27c93f"></i><span>psi_temporal.py</span>
+        <button id="btnDatos" class="oculto">Descargar datos.csv</button><button id="btnCopiar">Copiar</button><button id="btnBajarPy">Descargar .py</button></div>
+      <pre><code id="codigo" class="language-python hljs"></code></pre>
+    </div>
+  </section>
+</main>
+
+<!-- ===================== Núcleo PSI (Python) =====================
+     Se ejecuta con Pyodide y también se copia tal cual al script descargable. -->
+<script type="text/python" id="pyNucleo">
+import numpy as np
+import pandas as pd
+
+EPS = 1e-4              # mínimo para tramos en 0%
+UMBRAL_VIGILAR = 0.10
+UMBRAL_CRITICO = 0.25
+MIN_PCT_CATEGORIA = 0.05
+MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "set", "oct", "nov", "dic"]
+
+
+# ---------------------------------------------------------------
+# PSI = Σ (%actual − %referencia) × ln(%actual / %referencia)
+#   < 0,10 estable · 0,10–0,25 vigilar · > 0,25 la población cambió
+# Los tramos se definen con la BASE y se mantienen fijos: así cada
+# ventana se mide con la misma "regla".
+# ---------------------------------------------------------------
+
+# ---------- Lectura y tipos ----------
+# Lee el CSV detectando el separador (coma, punto y coma, tab) y
+# convierte las celdas en blanco en vacíos (NaN).
+def leer_csv(fuente):
+    try:
+        df = pd.read_csv(fuente, sep=None, engine="python")
+    except UnicodeDecodeError:              # CSV guardado desde Excel en Windows
+        if hasattr(fuente, "seek"):
+            fuente.seek(0)
+        df = pd.read_csv(fuente, sep=None, engine="python", encoding="latin-1")
+    df.columns = [str(c).strip() for c in df.columns]
+    return df.replace(r"^\s*$", np.nan, regex=True)
+
+
+def a_fecha(s):
+    """Convierte a fecha: 2024-01-31, 31/01/2024, 202401 (periodo) o 20240131."""
+    if pd.api.types.is_datetime64_any_dtype(s):
+        return s
+    num = pd.to_numeric(s, errors="coerce")
+    v = num.dropna()
+    if len(v) and num.notna().mean() > 0.9 and (v % 1 == 0).all():
+        txt = num.astype("Int64").astype(str)
+        if v.between(190001, 210012).all():
+            return pd.to_datetime(txt, format="%Y%m", errors="coerce")
+        if v.between(19000101, 21001231).all():
+            return pd.to_datetime(txt, format="%Y%m%d", errors="coerce")
+        return pd.Series(pd.NaT, index=s.index)
+    t = s.astype(str).str.strip()
+    f = pd.to_datetime(t, errors="coerce", format="ISO8601")
+    if f.notna().mean() < 0.9:
+        f2 = pd.to_datetime(t, errors="coerce", dayfirst=True, format="mixed")
+        if f2.notna().mean() > f.notna().mean():
+            f = f2
+    return f
+
+
+# Busca la columna de fecha: primero por nombre ("fecha", "periodo"…)
+# y luego cualquier columna de texto que se pueda leer como fecha.
+def detectar_columna_fecha(df):
+    pistas = ("fecha", "date", "periodo", "period", "mes")
+    por_nombre = [c for c in df.columns if any(p in c.lower() for p in pistas)]
+    otras = [c for c in df.columns if c not in por_nombre and not pd.api.types.is_numeric_dtype(df[c])]
+    for c in por_nombre + otras:
+        if a_fecha(df[c]).notna().mean() > 0.8:
+            return c
+    return None
+
+
+# Regla para proponer el tipo de cada variable (el usuario puede cambiarlo):
+#   numérica con decimales o muchos valores -> continua
+#   entera con 15 valores distintos o menos -> discreta
+#   texto -> nominal · IDs y textos libres -> excluir
+def detectar_tipo(s, nombre=""):
+    v = s.dropna()
+    n = nombre.lower()
+    if len(v) == 0:
+        return "excluir"
+    unicos = v.nunique() / len(v)
+    if (n.startswith("id") or n.endswith("_id") or "codigo" in n) and unicos > 0.9:
+        return "excluir"
+    if pd.api.types.is_bool_dtype(v):
+        return "nominal"
+    if pd.api.types.is_numeric_dtype(v):
+        if bool((v % 1 == 0).all()) and v.nunique() <= 15:
+            return "discreta"
+        return "continua"
+    if v.nunique() > 50 and unicos > 0.5:
+        return "excluir"
+    return "nominal"
+
+
+# ---------- Tramos ----------
+# Formato corto de números para las etiquetas de los tramos.
+def fmt_num(x):
+    x = float(x)
+    if x.is_integer():
+        return f"{int(x):,}"
+    if abs(x) >= 100:
+        return f"{x:,.0f}"
+    return f"{x:.2f}"
+
+
+# Pasa un valor a texto para usarlo como categoría (3.0 -> "3").
+def valor_texto(x):
+    if pd.isna(x):
+        return None
+    if isinstance(x, (int, float, np.integer, np.floating)) and float(x).is_integer():
+        return str(int(x))
+    return str(x).strip()
+
+
+# Ordena categorías: primero las numéricas de menor a mayor, luego el texto.
+def clave_orden(c):
+    try:
+        return (0, float(c), "")
+    except ValueError:
+        return (1, 0.0, str(c))
+
+
+def construir_tramos(base, tipo, n_tramos=10):
+    """Los tramos se definen SOLO con la data base y quedan fijos para todas las ventanas."""
+    if tipo == "continua":
+        v = pd.to_numeric(base, errors="coerce").dropna()
+        qs = np.unique(np.quantile(v, np.linspace(0, 1, n_tramos + 1))) if len(v) else np.array([])
+        return {"modo": "cortes", "cortes": [float(c) for c in qs[1:-1]]}
+    v = base.map(valor_texto).dropna()
+    frec = v.value_counts(normalize=True)
+    cats = [c for c in frec.index if frec[c] >= MIN_PCT_CATEGORIA]
+    if tipo in ("discreta", "ordinal"):
+        cats = sorted(cats, key=clave_orden)
+    return {"modo": "categorias", "categorias": cats}
+
+
+# Convierte los cortes en etiquetas legibles: "≤ 26", "(26, 31]", "> 54".
+def etiquetas_cortes(cortes):
+    if not cortes:
+        return ["Todos"]
+    etiq = [f"≤ {fmt_num(cortes[0])}"]
+    for a, b in zip(cortes[:-1], cortes[1:]):
+        etiq.append(f"({fmt_num(a)}, {fmt_num(b)}]")
+    etiq.append(f"> {fmt_num(cortes[-1])}")
+    return etiq
+
+
+def asignar(s, tramos):
+    """Etiqueta de tramo de cada fila y el orden de los tramos."""
+    if tramos["modo"] == "cortes":
+        x = pd.to_numeric(s, errors="coerce")
+        etiq = etiquetas_cortes(tramos["cortes"])
+        idx = np.searchsorted(np.array(tramos["cortes"]), x.fillna(0).to_numpy(), side="left")
+        out = pd.Series([etiq[i] for i in idx], index=s.index, dtype=object)
+        out[x.isna()] = "Faltante"
+        return out, etiq + ["Faltante"]
+    cats = tramos["categorias"]
+    t = s.map(valor_texto)
+    out = t.where(t.isin(cats), "Otros").astype(object)
+    out[t.isna()] = "Faltante"
+    return out, list(cats) + ["Otros", "Faltante"]
+
+
+# Calcula el PSI y el aporte de cada tramo. EPS evita ln(0) cuando un tramo queda vacío.
+def calcular_psi(p_ref, p_act):
+    r = np.clip(np.asarray(p_ref, dtype=float), EPS, None)
+    a = np.clip(np.asarray(p_act, dtype=float), EPS, None)
+    aporte = (a - r) * np.log(a / r)
+    return float(aporte.sum()), aporte
+
+
+# Semáforo según los umbrales habituales en banca.
+def clasificar(psi):
+    if psi < UMBRAL_VIGILAR:
+        return "estable"
+    if psi <= UMBRAL_CRITICO:
+        return "vigilar"
+    return "critico"
+
+
+# ---------- Ventanas de tiempo ----------
+# Nombre de un periodo en español: "ene 2024", "ene–mar 2024", "nov 2025–ene 2026".
+def etiqueta_periodo(ini, fin):
+    if ini == fin:
+        return f"{MESES[ini.month - 1]} {ini.year}"
+    if ini.year == fin.year:
+        return f"{MESES[ini.month - 1]}–{MESES[fin.month - 1]} {ini.year}"
+    return f"{MESES[ini.month - 1]} {ini.year}–{MESES[fin.month - 1]} {fin.year}"
+
+
+def construir_ventanas(base_fin, ultimo, tam):
+    """Ventanas consecutivas de 'tam' meses desde el mes siguiente a la base."""
+    ventanas, ini = [], base_fin + 1
+    while ini <= ultimo:
+        fin = ini + (tam - 1)
+        ventanas.append((ini, min(fin, ultimo), fin <= ultimo))
+        ini = fin + 1
+    return ventanas
+
+
+def histogramas(s, grupo, ids, n_bins=30):
+    """Histograma fino (p1–p99 de la base) para ver la forma de la distribución."""
+    x = pd.to_numeric(s, errors="coerce")
+    xb = x[grupo == -1].dropna()
+    if len(xb) == 0:
+        return None
+    lo, hi = np.quantile(xb, [0.01, 0.99])
+    if hi <= lo:
+        return None
+    bordes = np.linspace(lo, hi, n_bins + 1)
+
+    def dens(v):
+        v = v.dropna()
+        if len(v) == 0:
+            return None
+        h, _ = np.histogram(np.clip(v, lo, hi), bins=bordes)
+        return (h / len(v)).tolist()
+
+    return {"bordes": bordes.tolist(), "base": dens(xb), "ventanas": [dens(x[grupo == i]) for i in ids]}
+
+
+def analizar_temporal(df, col_fecha, tipos, base_ini, base_fin, tam=3, modo="base", n_tramos=10):
+    """
+    modo = "base":     cada ventana se compara con la base del modelo (lo usual en riesgos).
+    modo = "anterior": cada ventana se compara con la ventana previa (detecta saltos bruscos).
+    La data anterior a base_ini queda fuera del análisis.
+    """
+    per = a_fecha(df[col_fecha]).dt.to_period("M")
+    bi, bf = pd.Period(base_ini, "M"), pd.Period(base_fin, "M")
+    ventanas = construir_ventanas(bf, per.max(), int(tam))
+    ids = list(range(len(ventanas)))
+
+    grupo = pd.Series(-2, index=df.index)          # -2 fuera, -1 base, 0..k ventanas
+    grupo[(per >= bi) & (per <= bf)] = -1
+    for i, (a, b, _) in enumerate(ventanas):
+        grupo[(per >= a) & (per <= b)] = i
+
+    res = {
+        "modo": modo,
+        "base": {"etiqueta": etiqueta_periodo(bi, bf), "n": int((grupo == -1).sum())},
+        "ventanas": [{"etiqueta": etiqueta_periodo(a, b), "ini": str(a), "fin": str(b),
+                      "completa": bool(c), "n": int((grupo == i).sum())}
+                     for i, (a, b, c) in enumerate(ventanas)],
+        "excluidas_antes": int((per < bi).sum()),
+        "sin_fecha": int(per.isna().sum()),
+        "variables": [],
+    }
+
+    for col in df.columns:
+        if col == col_fecha:
+            continue
+        tipo = tipos.get(col) or detectar_tipo(df[col], col)
+        if tipo == "excluir":
+            continue
+        s = df[col]
+        tramos = construir_tramos(s[grupo == -1], tipo, n_tramos)
+        et, orden = asignar(s, tramos)
+        tabla = pd.crosstab(grupo, et).reindex(index=[-1] + ids, columns=orden, fill_value=0)
+        n = tabla.sum(axis=1).to_numpy()
+        P = tabla.to_numpy(dtype=float) / np.where(n[:, None] > 0, n[:, None], 1)
+        usados = P.sum(axis=0) > 0
+        orden = [t for t, u in zip(orden, usados) if u]
+        P = P[:, usados]
+        p_base, Pv = P[0], P[1:]
+
+        falt_base = float(s[grupo == -1].isna().mean()) if n[0] > 0 else 0.0
+        faltantes, psis, aportes, estados = [], [], [], []
+        for i in ids:
+            if n[i + 1] == 0:
+                faltantes.append(None); psis.append(None); aportes.append(None); estados.append("sin_datos")
+                continue
+            falt = float(s[grupo == i].isna().mean())
+            usar_previa = modo == "anterior" and i > 0 and n[i] > 0
+            ref = Pv[i - 1] if usar_previa else p_base
+            psi, ap = calcular_psi(ref, Pv[i])
+            estado = "vacio" if (falt >= 0.999 and falt_base < 0.5) else clasificar(psi)
+            faltantes.append(falt); psis.append(psi); aportes.append(ap.tolist()); estados.append(estado)
+
+        variable = {"variable": col, "tipo": tipo, "tramos": orden,
+                    "p_base": p_base.tolist(), "p_ventanas": Pv.tolist(),
+                    "psi": psis, "aporte": aportes, "estado": estados,
+                    "faltantes_base": falt_base, "faltantes": faltantes, "hist": None}
+        if tramos["modo"] == "cortes":
+            variable["hist"] = histogramas(s, grupo, ids)
+        res["variables"].append(variable)
+    return res
+</script>
+
+<!-- ===================== Data de ejemplo (Python) =====================
+     Datos simulados con deriva conocida, para poder ver el PSI en acción. -->
+<script type="text/python" id="pyEjemplo">
+def generar_ejemplo(semilla=7, filas_mes=400):
+    """
+    Créditos de jul-2022 a nov-2026. El modelo se desarrolló con ene-dic 2023.
+    Después: deriva gradual (clientes más jóvenes, menos ingreso, más créditos),
+    un salto en tipo de empleo desde jul-2025, vacíos en región desde mar-2026
+    y antigüedad laboral que deja de llegar desde jun-2026.
+    """
+    rng = np.random.default_rng(semilla)
+    partes = []
+    for p in pd.period_range("2022-07", "2026-11", freq="M"):
+        m = (p - pd.Period("2024-01", "M")).n          # meses desde que termina la base
+        d = float(np.clip(m / 24, 0, 1))                # deriva gradual 0 → 1
+        n = int(filas_mes * rng.uniform(0.85, 1.15))
+        edad = np.clip(rng.normal(40 - 6 * d, 11, n), 18, 75).round()
+        ingreso = np.round(rng.lognormal(np.log(2800) - 0.25 * d, 0.5, n), -1)
+        p_emp = [0.35, 0.47, 0.18] if p >= pd.Period("2025-07", "M") else [0.55, 0.30, 0.15]
+        empleo = rng.choice(["Dependiente", "Independiente", "Informal"], n, p=p_emp)
+        region = rng.choice(["Lima", "Arequipa", "La Libertad", "Piura"], n, p=[0.5, 0.2, 0.15, 0.15]).astype(object)
+        if p >= pd.Period("2026-03", "M"):
+            region[rng.random(n) < 0.05] = None
+        civil = rng.choice(["Soltero", "Casado", "Conviviente", "Divorciado"], n, p=[0.4, 0.35, 0.18, 0.07])
+        creditos = rng.poisson(1.5 + 0.8 * d, n)
+        antig = np.round(rng.gamma(2, 3, n), 1)
+        logit = (1.2 + 0.0003 * (ingreso - 2800) + 0.02 * (edad - 40) - 0.35 * creditos
+                 + 0.5 * (empleo == "Dependiente") + 0.05 * antig)
+        score = np.clip(550 + 55 * logit + rng.normal(0, 25, n), 300, 900).round()
+        if p >= pd.Period("2026-06", "M"):
+            antig = np.full(n, np.nan)
+        dias = rng.integers(1, p.days_in_month + 1, n)
+        fechas = [f"{dd:02d}/{p.month:02d}/{p.year}" for dd in dias]
+        partes.append(pd.DataFrame({
+            "fecha_desembolso": fechas, "edad": edad.astype(int), "ingreso_mensual": ingreso,
+            "tipo_empleo": empleo, "region": region, "estado_civil": civil,
+            "num_creditos": creditos, "antiguedad_laboral": antig, "score": score.astype(int)}))
+    df = pd.concat(partes, ignore_index=True)
+    df.insert(0, "id_credito", np.arange(100001, 100001 + len(df)))
+    return df
+</script>
+
+<!-- ===================== Puente web (Python) =====================
+     Funciones que llama JavaScript. Guardan el DataFrame en la variable global
+     "df" y devuelven texto JSON, que JS convierte en objetos para dibujar. -->
+<script type="text/python" id="pyPuente">
+import io, json
+df = None
+
+def cargar_csv(texto):
+    global df
+    df = leer_csv(io.StringIO(texto))
+
+def cargar_ejemplo():
+    global df
+    df = generar_ejemplo()
+
+def columnas_json():
+    return json.dumps({"columnas": list(df.columns), "col_fecha": detectar_columna_fecha(df)})
+
+def meses_json(col):
+    per = a_fecha(df[col]).dt.to_period("M")
+    if per.notna().sum() == 0:
+        return json.dumps({"meses": []})
+    rango = pd.period_range(per.min(), per.max(), freq="M")
+    vc = per.value_counts().reindex(rango, fill_value=0)
+    return json.dumps({"meses": [str(p) for p in rango], "etiquetas": [etiqueta_periodo(p, p) for p in rango],
+                       "n": [int(x) for x in vc], "sin_fecha": int(per.isna().sum())})
+
+def tipos_json(col):
+    return json.dumps({c: detectar_tipo(df[c], c) for c in df.columns if c != col})
+
+def analizar_web(col, tipos_txt, bi, bf, tam, modo, n):
+    return json.dumps(analizar_temporal(df, col, json.loads(tipos_txt), bi, bf, int(tam), modo, int(n)))
+
+def csv_texto():
+    return df.to_csv(index=False)
+</script>
+
+<!-- ===================== Plantilla del script descargable =====================
+     JS reemplaza los marcadores __COL__, __BI__, etc. con la configuración elegida
+     en pantalla y la pega después del núcleo para armar psi_temporal.py. -->
+<script type="text/plain" id="plantillaMain">
+
+# =============================================================
+# Ejecución
+# =============================================================
+ARCHIVO = __ARCHIVO__   # en Spyder/PC se lee de la carpeta del script; en Colab se pide subirlo
+COL_FECHA = __COL__
+BASE_INI, BASE_FIN = __BI__, __BF__     # rango usado en el modelamiento
+TAM_VENTANA = __TAM__                   # meses por ventana de evaluación
+MODO = __MODO__                         # "base" o "anterior"
+N_TRAMOS = __N__
+TIPOS = __TIPOS__
+
+# En Colab abre el selector para subir el CSV; en Spyder lo lee de la carpeta.
+def cargar_datos(archivo):
+    import io, os
+    try:                                    # Google Colab: pide subir el CSV
+        from google.colab import files
+    except ImportError:                     # Spyder, Jupyter local, etc.
+        if not os.path.exists(archivo):
+            raise FileNotFoundError(f"No encontré '{archivo}'. Ponlo en esta carpeta: {os.getcwd()}")
+        return leer_csv(archivo)
+    print(f"Sube el CSV ({archivo} o el que corresponda):")
+    subido = files.upload()
+    if not subido:
+        raise RuntimeError("No se subió ningún archivo.")
+    nombre, contenido = next(iter(subido.items()))
+    print(f"Leyendo {nombre}…")
+    return leer_csv(io.BytesIO(contenido))
+
+
+if __name__ == "__main__":
+    df = cargar_datos(ARCHIVO)
+    res = analizar_temporal(df, COL_FECHA, TIPOS, BASE_INI, BASE_FIN, TAM_VENTANA, MODO, N_TRAMOS)
+
+    print(f"Base {res['base']['etiqueta']}: {res['base']['n']} filas | "
+          f"excluidas por ser anteriores: {res['excluidas_antes']} | sin fecha: {res['sin_fecha']}")
+    columnas = [v["etiqueta"] + ("" if v["completa"] else "*") for v in res["ventanas"]]
+    matriz = pd.DataFrame([v["psi"] for v in res["variables"]],
+                          index=[v["variable"] for v in res["variables"]], columns=columnas, dtype=float)
+    pd.set_option("display.width", 200)
+    print("PSI por variable y ventana (* = ventana incompleta)")
+    print(matriz.round(3).to_string())
+
+    try:
+        import matplotlib.pyplot as plt
+        ax = matriz.T.plot(figsize=(12, 5), marker="o", title="Evolución del PSI")
+        ax.axhline(UMBRAL_VIGILAR, ls="--", color="orange", label="Vigilar")
+        ax.axhline(UMBRAL_CRITICO, ls="--", color="red", label="Crítico")
+        ax.set_ylabel("PSI")
+        ax.legend(loc="upper left", fontsize=8)
+        plt.xticks(rotation=45, ha="right")
+        plt.tight_layout()
+        plt.show()
+    except ImportError:
+        pass
+</script>
+
+<script>
+/* =====================================================================
+   JAVASCRIPT: interfaz y gráficos
+   Flujo: iniciar() carga Python -> el usuario carga datos -> despuesDeCargar()
+   -> cambiarFecha() arma base y tipos -> analizar() llama a Python
+   -> pintarMapa() / pintarDetalle() / pintarVentana() dibujan el resultado.
+   ===================================================================== */
+const $ = id => document.getElementById(id);
+let py = null, meses = null, timerPlay = null;
+const graficos = {};
+// Estado de la pantalla: columna de fecha, tipos elegidos, último resultado,
+// variable seleccionada (sel) y ventana seleccionada (vIdx).
+const st = { col: null, tipos: {}, res: null, sel: null, vIdx: 0, esEjemplo: false };
+const NOMBRE_TIPO = { continua: "Continua", discreta: "Discreta", ordinal: "Categórica ordinal", nominal: "Categórica nominal", excluir: "Excluir" };
+const NOMBRE_ESTADO = { estable: "Estable", vigilar: "Vigilar", critico: "Crítico", vacio: "Campo vacío", sin_datos: "Sin datos" };
+// Colores: RAMPA (un solo azul, de claro a oscuro) para tramos ordenados;
+// CATEG (8 colores distintos) para categorías nominales.
+const RAMPA = ["#84b9f3", "#6aabf1", "#519ced", "#338ced", "#257de0", "#2370cd", "#1b64be", "#1757ac", "#0f4a96", "#0e3d7e"];
+const CATEG = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
+const GRIS_OTROS = "#c4c9d1", GRIS_FALT = "#5b6270";
+
+// Utilidades de formato (números con coma decimal, estilo Perú).
+const aviso = (t, clase = "") => { $("estado").textContent = t; $("estado").className = clase; };
+const pct = x => x == null ? "—" : (x * 100).toFixed(1).replace(".", ",") + "%";
+const dec = (x, d = 3) => x == null ? "—" : x.toFixed(d).replace(".", ",");
+const miles = n => n.toLocaleString("es-PE");
+// Llama a una función definida en Python (pyPuente) y devuelve su resultado.
+const pyCall = (fn, ...a) => py.globals.get(fn)(...a);
+
+// Descarga Pyodide + pandas (solo la primera vez; luego queda en caché del navegador)
+// y ejecuta los tres bloques de Python para dejar sus funciones disponibles.
+async function iniciar() {
+  try {
+    py = await loadPyodide();
+    await py.loadPackage("pandas");
+    for (const id of ["pyNucleo", "pyEjemplo", "pyPuente"]) py.runPython($(id).textContent);
+    $("btnEjemplo").disabled = $("fileCSV").disabled = false;
+    aviso("Python listo. Usa la data de ejemplo o carga tu CSV.", "listo");
+  } catch (e) { aviso("No se pudo cargar Python: " + e.message, "error"); }
+}
+
+// ---------- Carga ----------
+// Tras cargar datos: llena el selector de fecha con las columnas del CSV.
+function despuesDeCargar() {
+  const info = JSON.parse(pyCall("columnas_json"));
+  $("colFecha").innerHTML = info.columnas.map(c => `<option ${c === info.col_fecha ? "selected" : ""}>${c}</option>`).join("");
+  if (!info.col_fecha) aviso("No encontré una columna de fecha; elígela en la lista.", "error");
+  $("cardPeriodo").classList.remove("oculto");
+  $("descarga").innerHTML = st.esEjemplo ? 'También puedes <a href="#" id="dCSV">descargar la data de ejemplo como datos.csv</a>' : "";
+  if (st.esEjemplo) $("dCSV").onclick = e => { e.preventDefault(); descargar(pyCall("csv_texto"), "datos.csv", "text/csv"); };
+  cambiarFecha();
+}
+
+// Lee los meses disponibles, propone la base (12 meses o el primer tercio)
+// y detecta el tipo de cada columna.
+function cambiarFecha() {
+  st.col = $("colFecha").value;
+  meses = JSON.parse(pyCall("meses_json", st.col));
+  if (!meses.meses.length) { aviso(`La columna «${st.col}» no se pudo leer como fecha.`, "error"); return; }
+  const opts = meses.meses.map((m, i) => `<option value="${m}">${meses.etiquetas[i]}</option>`).join("");
+  $("baseIni").innerHTML = opts; $("baseFin").innerHTML = opts;
+  let bi = 0, bf;
+  if (st.esEjemplo) { bi = meses.meses.indexOf("2023-01"); bf = meses.meses.indexOf("2023-12"); }
+  else { const L = meses.meses.length; bf = Math.max(0, Math.min(11, Math.floor(L / 3) - 1)); }
+  $("baseIni").selectedIndex = bi; $("baseFin").selectedIndex = bf;
+  st.tipos = JSON.parse(pyCall("tipos_json", st.col));
+  pintarTipos();
+  analizar();
+}
+
+// Crea un desplegable por columna: la cantidad depende del CSV cargado.
+function pintarTipos() {
+  const cont = $("tipos"); cont.innerHTML = "";
+  for (const [col, tipo] of Object.entries(st.tipos)) {
+    const d = document.createElement("div"); d.className = "field";
+    d.innerHTML = `<label title="${col}">${col}</label><select>${Object.entries(NOMBRE_TIPO)
+      .map(([k, v]) => `<option value="${k}" ${k === tipo ? "selected" : ""}>${v}</option>`).join("")}</select>`;
+    d.querySelector("select").onchange = e => { st.tipos[col] = e.target.value; analizar(); };
+    cont.appendChild(d);
+  }
+  $("cardTipos").classList.remove("oculto");
+}
+
+// ---------- Análisis ----------
+// Valida la base, llama a analizar_web() en Python y repinta todo.
+// Se ejecuta cada vez que cambia cualquier configuración.
+function analizar() {
+  pararPlay();
+  const bi = $("baseIni").value, bf = $("baseFin").value;
+  pintarMeses(bi, bf);
+  if (bi > bf) { aviso("El inicio de la base no puede ser posterior a su fin.", "error"); return; }
+  if (bf >= meses.meses[meses.meses.length - 1]) { aviso("La base llega hasta el último mes: no quedan meses para evaluar hacia adelante.", "error"); return; }
+  const t0 = performance.now();
+  try {
+    st.res = JSON.parse(pyCall("analizar_web", st.col, JSON.stringify(st.tipos), bi, bf, $("tam").value, $("modo").value, $("nTramos").value));
+  } catch (e) { aviso("Error en el cálculo: " + e.message, "error"); return; }
+  const r = st.res, nv = r.ventanas.length;
+  const nEval = r.ventanas.reduce((s, v) => s + v.n, 0);
+  $("resumenPeriodo").innerHTML = `Base <b>${r.base.etiqueta}</b>: ${miles(r.base.n)} filas · `
+    + `<b>${nv}</b> ventana${nv === 1 ? "" : "s"} de evaluación con ${miles(nEval)} filas · `
+    + `${miles(r.excluidas_antes)} filas anteriores a la base quedan fuera`
+    + (r.sin_fecha ? ` · ${miles(r.sin_fecha)} filas sin fecha válida` : "")
+    + `<br>Cada ventana se compara contra <b>${r.modo === "base" ? "la base del modelo" : "la ventana anterior (la primera, contra la base)"}</b>. Los tramos siempre salen de la base.`;
+  if (!st.sel || !r.variables.find(v => v.variable === st.sel)) {
+    const peor = [...r.variables].sort((a, b) => maxPsi(b) - maxPsi(a))[0];
+    st.sel = peor ? peor.variable : null;
+  }
+  st.vIdx = st.vIdx == null ? nv - 1 : Math.min(st.vIdx, nv - 1);
+  if (st.vIdx < 0) st.vIdx = 0;
+  pintarMapa(); pintarDetalle();
+  ["cardMapa", "cardDetalle", "cardCodigo"].forEach(id => $(id).classList.remove("oculto"));
+  generarCodigo();
+  aviso(`Listo · ${r.variables.length} variables × ${nv} ventanas · ${Math.round(performance.now() - t0)} ms`, "listo");
+}
+const maxPsi = v => Math.max(0, ...v.psi.filter(x => x != null));
+
+// ---------- Gráfico de meses ----------
+// Barras de filas por mes: gris = excluido, azul oscuro = base, azul claro = evaluación.
+function pintarMeses(bi, bf) {
+  const col = meses.meses.map(m => m < bi ? "#c4c9d1" : (m <= bf ? "#1b64be" : "#84b9f3"));
+  dibujar("gMeses", {
+    type: "bar",
+    data: { labels: meses.etiquetas, datasets: [{ label: "Filas", data: meses.n, backgroundColor: col, borderRadius: 2 }] },
+    options: { maintainAspectRatio: false, animation: false, plugins: { legend: { display: false } },
+      scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 12, font: { size: 10 } } }, y: { grid: { color: "#eef0f3" }, ticks: { font: { size: 10 } } } } }
+  });
+}
+
+// ---------- Mapa de calor ----------
+// Tabla variable × ventana. Cada celda es clicable y lleva el color del semáforo.
+function pintarMapa() {
+  const r = st.res;
+  let h = `<tr><th>Variable</th>${r.ventanas.map((v, i) => `<th title="${miles(v.n)} filas">${v.etiqueta}${v.completa ? "" : "*"}<br><span class="nota">n=${miles(v.n)}</span></th>`).join("")}</tr>`;
+  for (const v of r.variables) {
+    h += `<tr class="${v.variable === st.sel ? "selrow" : ""}"><td class="var" data-var="${v.variable}">${v.variable}</td>`;
+    v.psi.forEach((p, i) => {
+      const e = v.estado[i];
+      const txt = e === "vacio" ? "vacío" : (p == null ? "—" : dec(p, 2));
+      const marca = v.variable === st.sel && i === st.vIdx ? " marcada" : "";
+      h += `<td class="c ${e}${marca}" data-var="${v.variable}" data-i="${i}" title="${v.variable} · ${r.ventanas[i].etiqueta} · PSI ${dec(p, 4)} · ${NOMBRE_ESTADO[e]}">${txt}</td>`;
+    });
+    h += "</tr>";
+  }
+  $("mapa").innerHTML = h;
+  document.querySelectorAll("#mapa td.c, #mapa td.var").forEach(td => td.onclick = () => {
+    st.sel = td.dataset.var; if (td.dataset.i != null) st.vIdx = +td.dataset.i;
+    pararPlay(); pintarMapa(); pintarDetalle();
+  });
+}
+
+// ---------- Detalle ----------
+// Asigna color a cada tramo; "Otros" y "Faltante" siempre en gris.
+function coloresTramos(v) {
+  const ordenado = v.tipo !== "nominal";
+  const reales = v.tramos.filter(t => t !== "Otros" && t !== "Faltante");
+  let k = 0;
+  return v.tramos.map(t => {
+    if (t === "Otros") return GRIS_OTROS;
+    if (t === "Faltante") return GRIS_FALT;
+    const i = k++;
+    if (!ordenado) return CATEG[i % CATEG.length];
+    const pos = reales.length === 1 ? 4 : Math.round(i * (RAMPA.length - 1) / (reales.length - 1));
+    return RAMPA[pos];
+  });
+}
+
+// Gráficos de la variable elegida: evolución del PSI y distribución apilada al 100%.
+function pintarDetalle() {
+  const r = st.res, v = r.variables.find(x => x.variable === st.sel);
+  if (!v) return;
+  const peor = maxPsi(v);
+  $("tituloDetalle").innerHTML = `5. Detalle: ${v.variable} <span class="nota">(${NOMBRE_TIPO[v.tipo]} · PSI máximo ${dec(peor, 3)})</span>`;
+  const etiq = r.ventanas.map(x => x.etiqueta + (x.completa ? "" : "*"));
+
+  // Evolución del PSI: elegida en azul, el resto en gris
+  const otras = r.variables.filter(x => x !== v).map(x => ({ label: x.variable, data: x.psi, borderColor: "#d5d9e0", borderWidth: 1.5, pointRadius: 0, spanGaps: true }));
+  const umbral = (y, c, l) => ({ label: l, data: etiq.map(() => y), borderColor: c, borderDash: [6, 4], borderWidth: 1.5, pointRadius: 0 });
+  dibujar("gPSI", {
+    type: "line",
+    data: { labels: etiq, datasets: [
+      { label: v.variable, data: v.psi, borderColor: "#257de0", backgroundColor: "#257de0", borderWidth: 2.5, pointRadius: 4, spanGaps: true, order: 0 },
+      umbral(0.10, "#d99100", "Vigilar 0,10"), umbral(0.25, "#d63b3b", "Crítico 0,25"), ...otras] },
+    options: { maintainAspectRatio: false, animation: false, interaction: { mode: "nearest", intersect: false },
+      plugins: { legend: { labels: { filter: it => it.datasetIndex < 3, boxWidth: 14 } },
+        tooltip: { filter: it => it.datasetIndex === 0 || it.datasetIndex > 2, callbacks: { label: c => `${c.dataset.label}: ${dec(c.parsed.y, 3)}` } } },
+      scales: { y: { beginAtZero: true, title: { display: true, text: "PSI" }, grid: { color: "#eef0f3" } }, x: { grid: { display: false }, ticks: { maxRotation: 45, font: { size: 10 } } } },
+      onClick: (e, els) => { const p = graficos.gPSI.getElementsAtEventForMode(e, "index", { intersect: false }, false); if (p.length) { st.vIdx = p[0].index; pintarMapa(); pintarVentana(); } } }
+  });
+
+  // Distribución apilada por ventana
+  const cols = coloresTramos(v);
+  dibujar("gApilado", {
+    type: "bar",
+    data: { labels: ["Base", ...etiq], datasets: v.tramos.map((t, j) => ({
+      label: t, backgroundColor: cols[j], borderColor: "#fff", borderWidth: { top: 1, bottom: 0, left: 0, right: 0 },
+      data: [v.p_base[j], ...v.p_ventanas.map(p => p[j])].map(x => x * 100) })) },
+    options: { maintainAspectRatio: false, animation: false,
+      plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 10 } } },
+        tooltip: { callbacks: { label: c => `${c.dataset.label}: ${dec(c.parsed.y, 1)}%` } } },
+      scales: { x: { stacked: true, grid: { display: false }, ticks: { maxRotation: 45, font: { size: 10 } } },
+                y: { stacked: true, max: 100, title: { display: true, text: "% de casos" }, grid: { color: "#eef0f3" } } } }
+  });
+
+  $("slVentana").max = r.ventanas.length - 1;
+  pintarVentana();
+}
+
+// Comparación de una ventana contra su referencia (la base o la ventana anterior):
+// histograma superpuesto en continuas, barras por tramo en categóricas, y tabla de aportes.
+function pintarVentana() {
+  const r = st.res, v = r.variables.find(x => x.variable === st.sel), i = st.vIdx, w = r.ventanas[i];
+  $("slVentana").value = i;
+  const e = v.estado[i];
+  $("lblVentana").innerHTML = `${w.etiqueta}${w.completa ? "" : " (incompleta)"} · n=${miles(w.n)} · PSI <b>${dec(v.psi[i], 3)}</b> <span class="pill ${e}">${NOMBRE_ESTADO[e]}</span>`;
+  // referencia según el modo
+  const usaPrev = r.modo === "anterior" && i > 0 && r.ventanas[i - 1].n > 0;
+  const refNom = usaPrev ? `Ventana anterior (${r.ventanas[i - 1].etiqueta})` : `Base (${r.base.etiqueta})`;
+  const pRef = usaPrev ? v.p_ventanas[i - 1] : v.p_base;
+  const pAct = v.p_ventanas[i];
+  $("tituloComp").textContent = `Distribución: ${refNom} vs ${w.etiqueta}`;
+
+  let cfg;
+  const h = v.hist;
+  const hRef = h ? (usaPrev ? h.ventanas[i - 1] : h.base) : null;
+  if (h && hRef && h.ventanas[i]) {
+    const centros = h.bordes.slice(0, -1).map((b, k) => (b + h.bordes[k + 1]) / 2);
+    const lab = centros.map(c => Math.abs(c) >= 100 ? Math.round(c).toLocaleString("es-PE") : c.toFixed(1));
+    cfg = {
+      type: "bar",
+      data: { labels: lab, datasets: [
+        { label: refNom, data: hRef.map(x => x * 100), backgroundColor: "rgba(102,112,133,.45)", grouped: false, barPercentage: 1, categoryPercentage: 1 },
+        { label: w.etiqueta, data: h.ventanas[i].map(x => x * 100), backgroundColor: "rgba(37,125,224,.55)", grouped: false, barPercentage: 1, categoryPercentage: 1 }] },
+      options: { maintainAspectRatio: false, animation: false,
+        plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${dec(c.parsed.y, 1)}%` } } },
+        scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 10, font: { size: 10 } } }, y: { title: { display: true, text: "% de casos" }, grid: { color: "#eef0f3" } } } }
+    };
+    $("notaComp").textContent = "Histograma superpuesto (30 barras entre el percentil 1 y 99 de la base; los extremos se acumulan en la primera y la última barra). Los vacíos no se grafican aquí: míralos en el tramo «Faltante».";
+  } else {
+    cfg = {
+      type: "bar",
+      data: { labels: v.tramos, datasets: [
+        { label: refNom, data: pRef.map(x => x * 100), backgroundColor: "#98a2b3", borderRadius: 3 },
+        { label: w.etiqueta, data: pAct.map(x => x * 100), backgroundColor: "#257de0", borderRadius: 3 }] },
+      options: { maintainAspectRatio: false, animation: false,
+        plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${dec(c.parsed.y, 1)}%` } } },
+        scales: { x: { grid: { display: false } }, y: { title: { display: true, text: "% de casos" }, grid: { color: "#eef0f3" } } } }
+    };
+    $("notaComp").textContent = "Porcentaje de casos por tramo.";
+  }
+  dibujar("gComp", cfg);
+
+  const ap = v.aporte[i];
+  $("tablaTramos").innerHTML = v.tramos.map((t, j) => `
+    <tr><td>${t}</td><td class="num">${pct(pRef[j])}</td><td class="num">${pct(pAct[j])}</td>
+    <td class="num" style="${ap && ap[j] >= 0.02 ? "font-weight:700" : ""}">${ap ? dec(ap[j], 4) : "—"}</td></tr>`).join("")
+    + `<tr><td><b>Total (PSI)</b></td><td></td><td></td><td class="num"><b>${dec(v.psi[i], 4)}</b></td></tr>`;
+}
+
+// Chart.js no reutiliza un canvas: se destruye el gráfico anterior antes de crear el nuevo.
+function dibujar(id, cfg) {
+  if (graficos[id]) graficos[id].destroy();
+  graficos[id] = new Chart($(id), cfg);
+}
+
+// ---------- Recorrer ventanas ----------
+function pararPlay() { if (timerPlay) { clearInterval(timerPlay); timerPlay = null; $("btnPlay").textContent = "▶ Recorrer"; } }
+$("btnPlay").onclick = () => {
+  if (timerPlay) return pararPlay();
+  if (st.vIdx >= st.res.ventanas.length - 1) st.vIdx = -1;
+  $("btnPlay").textContent = "⏸ Pausa";
+  timerPlay = setInterval(() => {
+    st.vIdx++; pintarMapa(); pintarVentana();
+    if (st.vIdx >= st.res.ventanas.length - 1) pararPlay();
+  }, 900);
+};
+$("slVentana").oninput = () => { st.vIdx = +$("slVentana").value; pararPlay(); pintarMapa(); pintarVentana(); };
+
+// ---------- Código ----------
+// Arma el script de Python: núcleo + plantilla con la configuración actual,
+// y lo muestra con colores de sintaxis (highlight.js).
+function generarCodigo() {
+  const q = JSON.stringify;
+  const tipos = "{\n" + Object.entries(st.tipos).map(([k, v]) => `    ${q(k)}: ${q(v)},`).join("\n") + "\n}";
+  const main = $("plantillaMain").textContent
+    .replace("__COL__", q(st.col)).replace("__BI__", q($("baseIni").value)).replace("__BF__", q($("baseFin").value))
+    .replace("__TAM__", $("tam").value).replace("__MODO__", q($("modo").value))
+    .replace("__N__", $("nTramos").value).replace("__TIPOS__", tipos)
+    .replace("__ARCHIVO__", q(st.archivo || "datos.csv"));
+  st.codigo = "# Piloto PSI en el tiempo (índice de estabilidad poblacional) · RBT Digital Solutions\n"
+    + "# Requiere: pandas, numpy y matplotlib (ya vienen en Google Colab)\n" + $("pyNucleo").textContent.trim() + "\n" + main;
+  $("btnDatos").classList.toggle("oculto", !!st.archivo);
+  const el = $("codigo");
+  el.textContent = st.codigo;
+  if (window.hljs) { el.removeAttribute("data-highlighted"); hljs.highlightElement(el); }
+  $("notaCodigo").innerHTML = st.archivo
+    ? `Usa la misma configuración de arriba. En Colab, al ejecutarlo te pide subir <b>${st.archivo}</b>; en Spyder lo lee de la carpeta del script.`
+    : `Usa la misma configuración de arriba. Primero <a href="#" id="dCSV2">descarga datos.csv</a>; al ejecutar en Colab te pedirá subirlo y hace el resto (mismos resultados que aquí).`;
+  if (!st.archivo) $("dCSV2").onclick = e => { e.preventDefault(); descargar(pyCall("csv_texto"), "datos.csv", "text/csv"); };
+}
+// Descarga un texto como archivo sin pasar por ningún servidor.
+function descargar(texto, nombre, tipo) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([texto], { type: tipo })); a.download = nombre; a.click();
+}
+
+// ---------- Eventos ----------
+$("btnEjemplo").onclick = () => {
+  aviso("Generando data de ejemplo…");
+  setTimeout(() => { py.runPython("cargar_ejemplo()"); st.esEjemplo = true; st.archivo = null; st.sel = null; st.vIdx = null; despuesDeCargar(); }, 30);
+};
+$("fileCSV").onchange = () => {
+  const f = $("fileCSV").files[0]; if (!f) return;
+  const lector = new FileReader();
+  lector.onload = () => {
+    try {
+      py.globals.set("texto_csv", lector.result);
+      py.runPython("cargar_csv(texto_csv)");
+      st.esEjemplo = false; st.archivo = f.name; st.sel = null; st.vIdx = null; despuesDeCargar();
+    } catch (e) { aviso("Error al leer el CSV: " + e.message, "error"); }
+  };
+  lector.readAsText(f);
+};
+$("colFecha").onchange = cambiarFecha;
+["baseIni", "baseFin", "tam", "modo", "nTramos"].forEach(id => $(id).onchange = () => { st.vIdx = null; analizar(); });
+$("btnCopiar").onclick = () => {
+  navigator.clipboard.writeText(st.codigo || "").then(() => { $("btnCopiar").textContent = "¡Copiado!"; setTimeout(() => $("btnCopiar").textContent = "Copiar", 1500); });
+};
+$("btnDatos").onclick = () => descargar(pyCall("csv_texto"), "datos.csv", "text/csv");
+$("btnBajarPy").onclick = () => descargar(st.codigo || "", "psi_temporal.py", "text/x-python");
+
+iniciar();
+</script>
+</body>
+</html>
