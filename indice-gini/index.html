@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Índice de Gini: desigualdad y poder de discriminación</title>
+<style>
+:root{--bg:#f6f7f9;--panel:#fff;--txt:#1c2330;--muted:#6b7483;--line:#e2e6ec;--grid:#eceff3;--acc:#2563eb;--acc2:#0f9d76;--mark:#e8590c;--hl:#fff3d6;--warn-bg:#fff4e5;--warn:#9a5b00;--err-bg:#fdecec;--err:#b42318}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1218;--panel:#171b23;--txt:#e7eaf0;--muted:#97a0ae;--line:#2a303b;--grid:#222833;--acc:#5b8cff;--acc2:#34c79a;--mark:#ff8c42;--hl:#3a3015;--warn-bg:#3a2a10;--warn:#ffc46b;--err-bg:#3a1616;--err:#ff8f86}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+.wrap{max-width:980px;margin:0 auto;padding:18px 14px 40px}
+h1{font-size:24px;margin:0 0 2px} h2{font-size:18px;margin:0 0 10px} h3{font-size:16px;margin:18px 0 6px}
+.sub{color:var(--muted);margin:0 0 16px}
+details,.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-bottom:12px}
+details>summary{cursor:pointer;padding:14px 16px;font-weight:600;list-style:none;display:flex;justify-content:space-between;gap:10px}
+details>summary::after{content:"＋";color:var(--muted)} details[open]>summary::after{content:"－"}
+details>summary::-webkit-details-marker{display:none}
+.body{padding:0 16px 16px} .panel{padding:16px}
+.lab{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:center;margin-top:10px}
+@media(max-width:720px){.lab{grid-template-columns:1fr}}
+canvas{width:100%;height:320px;display:block}
+.slider label{display:block;font-weight:600;margin-bottom:4px}
+input[type=range]{width:100%}
+.big{font-size:30px;font-weight:700;color:var(--acc)}
+.mini{font-size:13px;color:var(--muted)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:12px}
+.field{display:flex;flex-direction:column;gap:4px;min-width:200px;flex:1}
+.field span{font-size:13px;color:var(--muted)}
+select,button,.file{font:inherit;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--txt)}
+button,.file{cursor:pointer} button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+.file input{display:none}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+.card{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.card .k{font-size:12px;color:var(--muted)} .card .v{font-size:22px;font-weight:700}
+.msg{border-radius:8px;padding:10px 12px;margin:10px 0;display:none}
+.msg.warn{display:block;background:var(--warn-bg);color:var(--warn)}
+.msg.err{display:block;background:var(--err-bg);color:var(--err)}
+.info{font-size:13px;color:var(--muted)}
+.formula{font-family:ui-monospace,Consolas,monospace;background:var(--bg);padding:2px 6px;border-radius:5px}
+.nota{border-left:4px solid var(--acc);background:var(--bg);border-radius:8px;padding:10px 14px;margin:14px 0}
+.nota p{margin:6px 0} .nota ul,.nota ol{margin:6px 0;padding-left:20px}
+table{border-collapse:collapse;font-size:14px;margin-top:6px}
+td,th{border-bottom:1px solid var(--line);padding:5px 10px;text-align:left}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:8px;margin-top:8px}
+.tw table{width:100%;margin:0;font-size:13px;font-variant-numeric:tabular-nums}
+.tw th{background:var(--bg);position:sticky;top:0;font-weight:600;white-space:nowrap}
+.tw th small{display:block;font-weight:400;color:var(--muted)}
+.tw td{text-align:right;white-space:nowrap} .tw td:first-child,.tw th:first-child{text-align:left}
+.tw tbody tr{cursor:pointer} .tw tbody tr:hover,.tw tbody tr.sel{background:var(--hl)}
+.tw td.ev1{color:var(--acc);font-weight:700} .tw td.xy{font-weight:700}
+.tw tfoot td{font-weight:700;background:var(--bg)}
+.pager{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;font-size:13px;color:var(--muted)}
+.pager button{padding:6px 10px;font-size:13px}
+#tablas{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Índice de Gini</h1>
+<p class="sub">De la desigualdad de ingresos al poder de discriminación de un modelo predictivo.</p>
+
+<details id="dDes">
+<summary>1. El Gini clásico: desigualdad de ingresos</summary>
+<div class="body">
+<p>El estadístico italiano Corrado Gini lo propuso en 1912 para medir qué tan repartido está el ingreso en una población.</p>
+<p>Se ordena a las personas de la más pobre a la más rica y se dibuja la <b>curva de Lorenz</b>: en el eje X, qué porcentaje de la población llevas acumulado; en el eje Y, qué porcentaje del ingreso total tienen. Si todos ganaran igual, la curva sería la diagonal.</p>
+<p>El Gini es el área entre la diagonal y la curva, dividida entre el área total bajo la diagonal: <span class="formula">Gini = 1 − 2 × (área bajo Lorenz)</span>. Vale <b>0</b> si todos ganan lo mismo y se acerca a <b>1</b> si uno solo se lleva todo.</p>
+<div class="lab">
+  <canvas id="cvDes"></canvas>
+  <div class="slider">
+    <label for="sDes">Mueve la desigualdad</label>
+    <input id="sDes" type="range" min="0" max="95" value="40">
+    <label for="ordDes" style="margin-top:12px">Orden del eje X</label>
+    <select id="ordDes" style="width:100%">
+      <option value="asc">Del más pobre al más rico (curva abajo)</option>
+      <option value="desc">Del más rico al más pobre (curva arriba)</option>
+    </select>
+    <div class="big" id="vDes"></div>
+    <div class="mini" id="tDes"></div>
+  </div>
+</div>
+</div>
+</details>
+
+<details id="dMod">
+<summary>2. El Gini en modelos predictivos: poder de discriminación</summary>
+<div class="body">
+<p>En analítica se usa la misma idea para medir qué tan bien un modelo <b>separa a los casos con el evento de los casos sin el evento</b>. El evento es lo que quieres predecir: que un cliente caiga en mora, que un cliente se vaya (fuga), que un alumno deserte, etc.</p>
+<p>El modelo le da a cada caso un score. Se ordena a todos del <b>más propenso al menos propenso</b> según ese score y se mira qué porcentaje de los casos con evento vas capturando a medida que recorres la lista. Un modelo perfecto pone a todos los casos con evento primero; un modelo al azar sigue la diagonal.</p>
+<p>Aquí se dibuja la <b>curva ROC</b>, el estándar en modelos predictivos. Eje X: % acumulado de casos <b>sin evento</b>. Eje Y: % acumulado de casos <b>con evento</b>. El área bajo esa curva es el <b>AUC</b>, y el Gini sale directo: <span class="formula">Gini = 2 × AUC − 1</span>.</p>
+<table>
+<tr><th>Gini del modelo</th><th>Lectura habitual*</th></tr>
+<tr><td>menos de 0.30</td><td>Débil</td></tr>
+<tr><td>0.30 – 0.50</td><td>Aceptable</td></tr>
+<tr><td>0.50 – 0.70</td><td>Bueno</td></tr>
+<tr><td>más de 0.70</td><td>Muy alto: revisar sobreajuste o variables que "adivinan" el resultado</td></tr>
+</table>
+<p class="mini">*Referencia común, no una norma: el valor esperado cambia según el problema y la población.</p>
+<div class="nota">
+<b>¿Por qué la curva de Lorenz va abajo y la ROC va arriba?</b>
+<p>Por el orden del eje X. La regla es: <b>si los primeros que recorres tienen mucho de lo que sumas en el eje Y, la curva sube por encima de la diagonal; si tienen poco, queda por debajo.</b></p>
+<ul>
+<li><b>Lorenz:</b> empiezas por los más pobres, que tienen poco ingreso. La curva avanza despacio y queda abajo.</li>
+<li><b>ROC:</b> empiezas por los más propensos, que concentran los casos con evento. La curva sube rápido y queda arriba.</li>
+</ul>
+<p>Si inviertes el orden, la curva se voltea. La forma cambia, pero el Gini no: siempre mide cuánto se aleja la curva de la diagonal, que es el caso "todos iguales" o "modelo al azar".</p>
+</div>
+<div class="lab">
+  <canvas id="cvMod"></canvas>
+  <div class="slider">
+    <label for="sMod">Mueve la calidad del modelo</label>
+    <input id="sMod" type="range" min="0" max="400" value="120">
+    <label for="ordMod" style="margin-top:12px">Orden del eje X</label>
+    <select id="ordMod" style="width:100%">
+      <option value="desc">Del más propenso al menos propenso (curva arriba)</option>
+      <option value="asc">Del menos propenso al más propenso (curva abajo)</option>
+    </select>
+    <div class="big" id="vMod"></div>
+    <div class="mini" id="tMod"></div>
+  </div>
+</div>
+</div>
+</details>
+
+<section class="panel">
+<h2>Calcula el Gini con tus datos</h2>
+<p class="info">Sube un CSV con encabezado. <b>Sin score</b>: calcula el Gini de desigualdad de la columna elegida (por ejemplo, ingresos). <b>Con score</b>: calcula el Gini del modelo; el target debe ser 0/1, con <b>1 = tuvo el evento</b> (mora, fuga, deserción…) y <b>0 = no lo tuvo</b>.</p>
+<div class="row">
+  <button class="pri" id="bEj">Usar datos de ejemplo</button>
+  <label class="file">Subir CSV<input type="file" id="fCsv" accept=".csv,.txt,text/csv"></label>
+  <button id="bDesc">Descargar CSV de ejemplo</button>
+</div>
+<div class="info" id="infoData">Aún no hay datos cargados.</div>
+<div class="row" style="margin-top:12px">
+  <label class="field"><span>Campo target (obligatorio)</span><select id="selT" disabled></select></label>
+  <label class="field"><span>Campo score (opcional)</span><select id="selS" disabled></select></label>
+  <label class="field"><span>Sentido del score</span>
+    <select id="selD" disabled>
+      <option value="mas">A mayor score, más propenso</option>
+      <option value="menos">A mayor score, menos propenso (score invertido)</option>
+    </select></label>
+</div>
+<div class="msg" id="msg"></div>
+<div class="cards" id="cards"></div>
+<canvas id="cvRes" style="height:360px"></canvas>
+<p class="info" id="interp"></p>
+
+<div id="tablas">
+  <h3>¿Cómo se arma la curva? Paso a paso</h3>
+  <div class="nota" id="pasos"></div>
+  <div class="info" id="totales"></div>
+  <div class="tw"><table id="tDet"></table></div>
+  <div class="pager">
+    <button id="pPrev">‹ Anterior</button>
+    <span id="pInfo"></span>
+    <button id="pNext">Siguiente ›</button>
+    <span>· Toca una fila para ver su punto en la gráfica.</span>
+  </div>
+  <h3>Resumen por cortes del 10%</h3>
+  <p class="info" id="decInfo"></p>
+  <div class="tw"><table id="tDec"></table></div>
+</div>
+</section>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const pct = (x, d = 1) => (x * 100).toFixed(d) + '%';
+const fmtN = x => x.toLocaleString('es-PE', { maximumFractionDigits: 2 });
+
+// ---------- Matemática ----------
+function erf(x){ const s = Math.sign(x); x = Math.abs(x); const t = 1 / (1 + 0.3275911 * x);
+  return s * (1 - (((((1.061405429*t - 1.453152027)*t) + 1.421413741)*t - 0.284496736)*t + 0.254829592)*t*Math.exp(-x*x)); }
+const Phi = x => 0.5 * (1 + erf(x / Math.SQRT2));
+function rng(seed){ return () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function gauss(r){ let u = 0; while (!u) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); }
+function calidad(g){ return g < 0 ? 'Peor que el azar (¿score al revés?)' : g < 0.3 ? 'Débil' : g < 0.5 ? 'Aceptable' : g < 0.7 ? 'Bueno' : 'Muy alto: revisar sobreajuste'; }
+function reducir(pts, max = 600){ if (pts.length <= max) return pts; const k = Math.ceil(pts.length / max), out = [];
+  for (let i = 0; i < pts.length; i += k) out.push(pts[i]); if (out[out.length-1] !== pts[pts.length-1]) out.push(pts[pts.length-1]); return out; }
+
+// ---------- Gráfico ----------
+function plot(cv, { pts, xLabel, yLabel, color, mark }){
+  const W = cv.clientWidth, H = cv.clientHeight; if (!W) return;
+  const dpr = window.devicePixelRatio || 1; cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const m = { l: 46, r: 12, t: 10, b: 40 }, pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const X = x => m.l + x * pw, Y = y => m.t + (1 - y) * ph;
+  g.font = '11px system-ui'; g.lineWidth = 1;
+  for (let i = 0; i <= 5; i++){ const v = i / 5;
+    g.strokeStyle = css('--grid');
+    g.beginPath(); g.moveTo(X(v), Y(0)); g.lineTo(X(v), Y(1)); g.stroke();
+    g.beginPath(); g.moveTo(X(0), Y(v)); g.lineTo(X(1), Y(v)); g.stroke();
+    g.fillStyle = css('--muted');
+    g.textAlign = 'center'; g.fillText(v * 100 + '%', X(v), Y(0) + 15);
+    g.textAlign = 'right'; g.fillText(v * 100 + '%', X(0) - 5, Y(v) + 4); }
+  // área entre la curva y la diagonal = lo que mide el Gini
+  g.beginPath(); g.moveTo(X(0), Y(0)); pts.forEach(p => g.lineTo(X(p[0]), Y(p[1]))); g.lineTo(X(1), Y(1)); g.closePath();
+  g.fillStyle = color + '30'; g.fill();
+  g.setLineDash([5, 4]); g.strokeStyle = css('--muted');
+  g.beginPath(); g.moveTo(X(0), Y(0)); g.lineTo(X(1), Y(1)); g.stroke(); g.setLineDash([]);
+  g.strokeStyle = color; g.lineWidth = 2.5; g.beginPath();
+  pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke();
+  g.fillStyle = css('--muted'); g.textAlign = 'center'; g.lineWidth = 1; g.fillText(xLabel, m.l + pw / 2, H - 6);
+  g.save(); g.translate(12, m.t + ph / 2); g.rotate(-Math.PI / 2); g.fillText(yLabel, 0, 0); g.restore();
+  if (mark){                                     // punto elegido en la tabla
+    const [mx, my] = mark, c = css('--mark');
+    g.strokeStyle = c; g.setLineDash([4, 3]);
+    g.beginPath(); g.moveTo(X(mx), Y(0)); g.lineTo(X(mx), Y(my)); g.lineTo(X(0), Y(my)); g.stroke(); g.setLineDash([]);
+    g.fillStyle = c; g.beginPath(); g.arc(X(mx), Y(my), 6, 0, 7); g.fill();
+    g.font = 'bold 12px system-ui'; g.textAlign = mx > 0.6 ? 'right' : 'left';
+    g.fillText(`(X ${pct(mx)}, Y ${pct(my)})`, X(mx) + (mx > 0.6 ? -10 : 10), Y(my) + (my > 0.9 ? 16 : -8));
+  }
+}
+
+// ---------- Laboratorio 1: desigualdad ----------
+function labDes(){
+  const G = +$('sDes').value / 100, k = (1 + G) / (1 - G), L = p => Math.pow(p, k), pts = [];
+  const desc = $('ordDes').value === 'desc';
+  // del más rico al más pobre: lo acumulado por el primer p% es lo que tiene el p% más alto = 1 − L(1 − p)
+  for (let i = 0; i <= 200; i++){ const p = i / 200; pts.push([p, desc ? 1 - L(1 - p) : L(p)]); }
+  plot($('cvDes'), { pts, xLabel: desc ? '% de la población (del más rico al más pobre)' : '% de la población (del más pobre al más rico)', yLabel: '% del ingreso acumulado', color: css('--acc2') });
+  $('vDes').textContent = 'Gini = ' + G.toFixed(2);
+  $('tDes').textContent = desc
+    ? `Empezando por los más ricos: el 10% más rico tiene ${pct(1 - L(0.9))} del ingreso, y el 50% más rico, ${pct(1 - L(0.5))}.`
+    : `Empezando por los más pobres: el 10% más pobre tiene ${pct(L(0.1))} del ingreso, y el 50% más pobre, ${pct(L(0.5))}.`;
+}
+// ---------- Laboratorio 2: calidad del modelo ----------
+function labMod(){
+  const d = +$('sMod').value / 100, asc = $('ordMod').value === 'asc';
+  let pts = [[0, 0]];
+  for (let t = 7; t >= -7; t -= 0.05) pts.push([1 - Phi(t), 1 - Phi(t - d)]);
+  pts.push([1, 1]);
+  // del menos propenso al más propenso: se recorre al revés, cada punto pasa a ser (1 − x, 1 − y)
+  if (asc) pts = pts.map(([x, y]) => [1 - x, 1 - y]).reverse();
+  const auc = Phi(d / Math.SQRT2), G = 2 * auc - 1;
+  plot($('cvMod'), { pts, xLabel: asc ? '% acumulado sin evento (del menos al más propenso)' : '% acumulado sin evento (del más al menos propenso)', yLabel: '% acumulado con evento', color: css('--acc') });
+  $('vMod').textContent = 'Gini = ' + G.toFixed(2);
+  // altura de la curva en X = 10% (1.28155 es el percentil 90 de la normal estándar)
+  const y10 = asc ? Phi(-1.28155 - d) : 1 - Phi(1.28155 - d);
+  const de100 = y => Math.round(y * 100);
+  const resumen = G < 0.05 ? 'El modelo no separa: es como elegir al azar.'
+    : G < 0.3 ? 'El modelo separa poco: los casos con evento están bastante mezclados.'
+    : G < 0.5 ? 'El modelo separa de forma aceptable.'
+    : G < 0.7 ? 'El modelo separa bien: la mayoría de casos con evento aparece al inicio de la lista.'
+    : 'El modelo separa casi a la perfección (en la vida real, revisa que no haya sobreajuste).';
+  const c = de100(y10), tot = c + 100;
+  $('tMod').innerHTML = `<b>Ejemplo:</b> una lista de 1,100 personas: <b>100</b> tienen el evento y <b>1,000</b> no.<br>
+       Recorres la lista empezando por los <b>${asc ? 'menos' : 'más'}</b> propensos.<br>
+       • En las primeras <b>${tot}</b> (${pct(tot / 1100)}) personas, <b>100</b> (10%) no tienen el evento y <b>${c}</b> (${c}%) sí ${c === 1 ? 'lo tiene' : 'lo tienen'}.<br>
+       &nbsp;&nbsp;→ Ese es el punto de la curva <b>X = 10%, Y = ${c}%</b>.<br>` +
+       (asc ? (G < 0.05 ? resumen : 'Por eso la curva va abajo: los casos con evento quedaron al final de la lista.') : resumen) +
+       `<br><span style="opacity:.8">AUC = ${auc.toFixed(3)} · ${calidad(G)}</span>`;
+}
+
+// ---------- Datos ----------
+let data = null;
+function parseCSV(text){
+  text = text.replace(/^\uFEFF/, '');
+  const lines = text.split(/\r?\n/).filter(l => l.trim() !== '');
+  if (lines.length < 2) throw new Error('El archivo necesita una fila de encabezado y al menos una fila de datos.');
+  const h = lines[0], cnt = c => h.split(c).length;
+  const delim = cnt(';') > cnt(',') && cnt(';') >= cnt('\t') ? ';' : cnt('\t') > cnt(',') ? '\t' : ',';
+  const split = l => { const out = []; let cur = '', q = false;
+    for (let i = 0; i < l.length; i++){ const c = l[i];
+      if (q){ if (c === '"'){ if (l[i+1] === '"'){ cur += '"'; i++; } else q = false; } else cur += c; }
+      else if (c === '"') q = true; else if (c === delim){ out.push(cur); cur = ''; } else cur += c; }
+    out.push(cur); return out.map(s => s.trim()); };
+  return { cols: split(lines[0]), rows: lines.slice(1).map(split), decComma: delim === ';' };
+}
+function num(s){
+  if (s == null) return NaN; s = String(s).trim(); if (s === '') return NaN;
+  if (data.decComma && s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  return Number(s);
+}
+function ejemploDatos(){
+  const r = rng(2027), rows = [];
+  for (let i = 1; i <= 2000; i++){
+    const ingreso = Math.round(Math.exp(7.3 + 0.8 * gauss(r)));
+    const evento = r() < 0.15 ? 1 : 0;
+    const latente = gauss(r) + (evento ? 1.2 : 0);
+    const score = Math.round(400 + 60 * latente);        // a mayor score, más propenso al evento
+    rows.push([String(i), String(ingreso), String(evento), String(score)]);
+  }
+  return { cols: ['id', 'ingreso_mensual', 'evento', 'score'], rows, decComma: false };
+}
+function cargar(d, nombre){
+  data = d;
+  const opts = d.cols.map((c, i) => `<option value="${i}">${c.replace(/</g, '&lt;')}</option>`).join('');
+  $('selT').innerHTML = opts; $('selS').innerHTML = '<option value="-1">— sin score —</option>' + opts;
+  const find = re => d.cols.findIndex(c => re.test(c));
+  const t = find(/^(evento|target|default|malo|mora|bad|fuga|churn|desercion|deserción|incumpl.*|y)$/i), s = find(/score|puntaje|prob|^pd$/i);
+  $('selT').value = t >= 0 ? t : 0; $('selS').value = s >= 0 && s !== t ? s : -1;
+  ['selT', 'selS'].forEach(id => $(id).disabled = false);
+  $('infoData').textContent = `${nombre}: ${d.rows.length} filas, ${d.cols.length} columnas.`;
+  calcular();
+}
+
+// ---------- Tablas paso a paso ----------
+const POR_PAG = 20;
+let tabla = null, pag = 0, ultimoPlot = null;
+function pintarRes(opts){ ultimoPlot = opts; plot($('cvRes'), opts); }
+function marcar(punto){ if (ultimoPlot) plot($('cvRes'), { ...ultimoPlot, mark: punto }); }
+
+function mostrarTablas(t){
+  tabla = t; pag = 0;
+  $('pasos').innerHTML = t.pasos; $('totales').innerHTML = t.totales; $('decInfo').innerHTML = t.decInfo;
+  $('tDec').innerHTML = cabecera(t.decCols) + '<tbody>' +
+    t.dec.map((r, i) => `<tr data-i="${i}">${t.decCols.map(c => `<td class="${c.cls || ''}">${c.f(r)}</td>`).join('')}</tr>`).join('') +
+    '</tbody>' + (t.decPie ? `<tfoot><tr>${t.decPie}</tr></tfoot>` : '');
+  [...$('tDec').tBodies[0].rows].forEach(tr => tr.onclick = tr.onmouseenter = () => seleccionar(tr, t.dec[+tr.dataset.i].pt));
+  $('tablas').style.display = 'block';
+  pintarPagina();
+}
+function cabecera(cols){ return '<thead><tr>' + cols.map(c => `<th>${c.h}</th>`).join('') + '</tr></thead>'; }
+function pintarPagina(){
+  const t = tabla, n = t.filas.length, ini = pag * POR_PAG, fin = Math.min(n, ini + POR_PAG);
+  $('tDet').innerHTML = cabecera(t.cols) + '<tbody>' +
+    t.filas.slice(ini, fin).map((r, k) => `<tr data-i="${ini + k}">${t.cols.map(c => `<td class="${typeof c.cls === 'function' ? c.cls(r) : (c.cls || '')}">${c.f(r)}</td>`).join('')}</tr>`).join('') + '</tbody>';
+  [...$('tDet').tBodies[0].rows].forEach(tr => tr.onclick = tr.onmouseenter = () => seleccionar(tr, t.filas[+tr.dataset.i].pt));
+  const paginas = Math.ceil(n / POR_PAG);
+  $('pInfo').textContent = `Filas ${ini + 1}–${fin} de ${n} · página ${pag + 1} de ${paginas}`;
+  $('pPrev').disabled = pag === 0; $('pNext').disabled = pag >= paginas - 1;
+}
+function seleccionar(tr, pt){
+  document.querySelectorAll('.tw tr.sel').forEach(x => x.classList.remove('sel'));
+  tr.classList.add('sel'); marcar(pt);
+}
+function ocultarTablas(){ $('tablas').style.display = 'none'; tabla = null; }
+
+// ---------- Cálculo ----------
+function msg(tipo, html){ const m = $('msg'); m.className = 'msg' + (tipo ? ' ' + tipo : ''); m.innerHTML = html || ''; }
+function cards(list){ $('cards').innerHTML = list.map(([k, v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join(''); }
+function limpiar(){ cards([]); $('interp').textContent = ''; ultimoPlot = null; ocultarTablas();
+  const c = $('cvRes'); c.getContext('2d').clearRect(0, 0, c.width, c.height); }
+
+function calcular(){
+  if (!data) return;
+  const ti = +$('selT').value, si = +$('selS').value;
+  $('selD').disabled = si < 0; msg('');
+  if (si === ti){ limpiar(); return msg('err', 'El target y el score no pueden ser la misma columna.'); }
+  return si < 0 ? giniDesigualdad(ti) : giniModelo(ti, si);
+}
+
+// Resumen en 10 cortes + área por trapecios
+function cortes(n, puntoEn, extra){
+  const out = []; let prev = [0, 0], prevPos = 0, area = 0;
+  for (let d = 1; d <= 10; d++){
+    const pos = Math.round(n * d / 10); if (pos === prevPos) continue;
+    const pt = puntoEn(pos), a = (pt[0] - prev[0]) * (pt[1] + prev[1]) / 2;
+    area += a; out.push({ d, desde: prevPos + 1, hasta: pos, pt, a, ...extra(prevPos, pos) });
+    prev = pt; prevPos = pos;
+  }
+  return { out, area };
+}
+
+function giniDesigualdad(ti){
+  const v = []; let omit = 0;
+  for (const r of data.rows){ const x = num(r[ti]); if (isFinite(x) && x >= 0) v.push(x); else omit++; }
+  if (v.length < 2){ limpiar(); return msg('err', 'La columna elegida no tiene suficientes valores numéricos no negativos.'); }
+  v.sort((a, b) => a - b);
+  const n = v.length, S = v.reduce((a, b) => a + b, 0);
+  if (S <= 0){ limpiar(); return msg('err', 'La suma de la columna es cero: no se puede calcular la desigualdad.'); }
+  let acc = 0, cum = 0; const pts = [[0, 0]], filas = [], cumArr = [0];
+  for (let i = 0; i < n; i++){ acc += (i + 1) * v[i]; cum += v[i]; cumArr.push(cum);
+    const pt = [(i + 1) / n, cum / S]; pts.push(pt); filas.push({ i: i + 1, v: v[i], cum, pt }); }
+  const G = 2 * acc / (n * S) - (n + 1) / n;
+  const k10 = Math.ceil(n * 0.1); let top = 0; for (let i = n - k10; i < n; i++) top += v[i];
+  if (omit) msg('warn', `Se omitieron ${omit} filas vacías, no numéricas o negativas.`);
+  if (new Set(v).size <= 2) msg('warn', 'Esta columna parece binaria (0/1). Si es un target, elige también un campo score para medir el modelo.');
+  cards([['Gini de desigualdad', G.toFixed(3)], ['Observaciones', n], ['Promedio', fmtN(S / n)], ['Participación del 10% más alto', pct(top / S)]]);
+  pintarRes({ pts: reducir(pts), xLabel: '% de la población acumulada (de menor a mayor)', yLabel: '% del total acumulado', color: css('--acc2') });
+  $('interp').textContent = `Curva de Lorenz de "${data.cols[ti]}". Un Gini de ${G.toFixed(2)} indica ${G < 0.3 ? 'una distribución bastante pareja' : G < 0.5 ? 'una desigualdad moderada' : 'una desigualdad alta'}: el 10% con valores más altos concentra ${pct(top / S)} del total.`;
+
+  const nom = data.cols[ti];
+  const { out, area } = cortes(n, pos => [pos / n, cumArr[pos] / S], (a, b) => ({ suma: cumArr[b] - cumArr[a] }));
+  mostrarTablas({
+    pasos: `<b>Cómo sale cada punto (X, Y) de la curva de Lorenz:</b><ol>
+      <li>Se ordenan las filas de menor a mayor "${nom}".</li>
+      <li>Se va sumando "${nom}" fila por fila (columna <i>Acumulado</i>).</li>
+      <li><b>X</b> = número de filas recorridas ÷ total de filas. <b>Y</b> = acumulado ÷ suma total.</li>
+      <li>Cada fila es un punto (X, Y). Unidos, forman la curva.</li></ol>`,
+    totales: `Total de filas: <b>${n}</b> · Suma total de "${nom}": <b>${fmtN(S)}</b>`,
+    cols: [
+      { h: 'Orden', f: r => r.i },
+      { h: nom, f: r => fmtN(r.v) },
+      { h: 'Acumulado', f: r => fmtN(r.cum) },
+      { h: 'X<small>filas ÷ ' + n + '</small>', f: r => pct(r.pt[0], 2), cls: 'xy' },
+      { h: 'Y<small>acumulado ÷ total</small>', f: r => pct(r.pt[1], 2), cls: 'xy' }],
+    filas,
+    decInfo: 'Los mismos puntos, pero solo cada 10% de la población. Con trapecios entre puntos se aproxima el área bajo la curva, y de ahí el Gini.',
+    decCols: [
+      { h: 'Corte', f: r => `${r.d * 10}%` },
+      { h: 'Filas', f: r => `${r.desde}–${r.hasta}` },
+      { h: 'Suma del tramo', f: r => fmtN(r.suma) },
+      { h: 'X', f: r => pct(r.pt[0], 2), cls: 'xy' },
+      { h: 'Y', f: r => pct(r.pt[1], 2), cls: 'xy' },
+      { h: 'Área del tramo<small>(X − X ant.) × (Y + Y ant.) ÷ 2</small>', f: r => r.a.toFixed(4) }],
+    dec: out,
+    decPie: `<td colspan="5">Área bajo la curva ≈ ${area.toFixed(4)} → Gini ≈ 1 − 2 × ${area.toFixed(4)} = ${(1 - 2 * area).toFixed(3)} <span class="mini">(exacto con todas las filas: ${G.toFixed(3)})</span></td><td>${area.toFixed(4)}</td>`
+  });
+}
+
+function giniModelo(ti, si){
+  const dir = $('selD').value, pares = [], raros = new Set(); let omit = 0;
+  for (const r of data.rows){
+    const t = num(r[ti]), s = num(r[si]);
+    if (!isFinite(t) || !isFinite(s)){ omit++; continue; }
+    if (t !== 0 && t !== 1){ raros.add(r[ti]); continue; }
+    pares.push([dir === 'menos' ? -s : s, t, s]);           // [orientado: más alto = más propenso, evento, score original]
+  }
+  if (raros.size){ limpiar(); return msg('err', `El target debe tener solo 0 y 1 (1 = tuvo el evento). Valores encontrados: ${[...raros].slice(0, 5).join(', ')}${raros.size > 5 ? '…' : ''}. Si es una variable continua (como ingresos), quita el score para ver su Gini de desigualdad.`); }
+  const nb = pares.filter(p => p[1] === 1).length, ng = pares.length - nb, n = pares.length;
+  if (!nb || !ng){ limpiar(); return msg('err', 'Hacen falta casos de ambos tipos (0 y 1) en el target para medir la discriminación.'); }
+
+  // AUC por rangos (Mann-Whitney), con empates promediados
+  pares.sort((a, b) => a[0] - b[0]);
+  let sumR = 0;
+  for (let i = 0; i < n;){
+    let j = i; while (j < n && pares[j][0] === pares[i][0]) j++;
+    const rango = (i + 1 + j) / 2;
+    for (let k = i; k < j; k++) if (pares[k][1] === 1) sumR += rango;
+    i = j;
+  }
+  const auc = (sumR - nb * (nb + 1) / 2) / (nb * ng), G = 2 * auc - 1;
+
+  // Curva ROC exacta: del más propenso al menos propenso, empates como un solo escalón
+  const pts = [[0, 0]]; let tp = 0, fp = 0;
+  for (let i = n - 1; i >= 0;){
+    let j = i; while (j >= 0 && pares[j][0] === pares[i][0]){ pares[j][1] ? tp++ : fp++; j--; }
+    pts.push([fp / ng, tp / nb]); i = j;
+  }
+
+  const avisos = [];
+  if (omit) avisos.push(`Se omitieron ${omit} filas con target o score vacío o no numérico.`);
+  if (G < 0) avisos.push(`<b>El Gini salió negativo (${G.toFixed(3)}).</b> Casi siempre significa que el sentido del score está al revés. Prueba cambiando "Sentido del score".`);
+  if (avisos.length) msg('warn', avisos.join('<br>'));
+
+  cards([['Gini del modelo', G.toFixed(3)], ['AUC', auc.toFixed(3)], ['Observaciones', n], ['Tasa de evento', pct(nb / n, 2)]]);
+  pintarRes({ pts: reducir(pts), xLabel: '% acumulado sin evento', yLabel: '% acumulado con evento', color: G < 0 ? css('--err') : css('--acc') });
+  $('interp').textContent = `Curva ROC de "${data.cols[si]}" contra "${data.cols[ti]}". Gini = 2 × ${auc.toFixed(3)} − 1 = ${G.toFixed(3)} · ${calidad(G)}.`;
+
+  // Tabla fila por fila, en el orden en que se recorre (del más propenso al menos propenso)
+  const filas = [], accCon = [0], accSin = [0]; let con = 0, sin = 0;
+  for (let k = n - 1, i = 1; k >= 0; k--, i++){
+    const [, ev, sc] = pares[k]; ev ? con++ : sin++;
+    accCon.push(con); accSin.push(sin);
+    filas.push({ i, sc, ev, con, sin, pt: [sin / ng, con / nb] });
+  }
+  const nT = data.cols[ti], nS = data.cols[si];
+  const { out, area } = cortes(n, pos => [accSin[pos] / ng, accCon[pos] / nb],
+    (a, b) => ({ eCon: accCon[b] - accCon[a], eSin: accSin[b] - accSin[a] }));
+  mostrarTablas({
+    pasos: `<b>Cómo sale cada punto (X, Y) de la curva ROC:</b><ol>
+      <li>Se ordenan las filas del <b>más propenso al menos propenso</b> según "${nS}" (${dir === 'menos' ? 'de menor a mayor score, porque a mayor score, menos propenso' : 'de mayor a menor score, porque a mayor score, más propenso'}).</li>
+      <li>Se recorren una por una con dos contadores: si la fila <b>tiene el evento</b> (${nT} = 1) suma 1 en <i>Acum. con evento</i>; si <b>no lo tiene</b> (${nT} = 0) suma 1 en <i>Acum. sin evento</i>. En cada fila solo avanza uno de los dos.</li>
+      <li><b>X</b> = acum. sin evento ÷ total sin evento. <b>Y</b> = acum. con evento ÷ total con evento.</li>
+      <li>Cada fila es un punto (X, Y). Unidos, forman la curva. Por eso, si una fila tiene el evento la curva <b>sube</b>, y si no lo tiene <b>avanza a la derecha</b>.</li></ol>`,
+    totales: `Total con evento: <b>${nb}</b> · Total sin evento: <b>${ng}</b> · Total de filas: <b>${n}</b>`,
+    cols: [
+      { h: 'Orden', f: r => r.i },
+      { h: nS + (dir === 'menos' ? '<small>↑ sube: menor score = más propenso</small>' : '<small>↓ baja: mayor score = más propenso</small>'), f: r => fmtN(r.sc) },
+      { h: 'Evento<small>' + nT + '</small>', f: r => r.ev, cls: r => r.ev ? 'ev1' : '' },
+      { h: 'Acum. con evento', f: r => r.con },
+      { h: 'Acum. sin evento', f: r => r.sin },
+      { h: 'X<small>sin evento ÷ ' + ng + '</small>', f: r => pct(r.pt[0], 2), cls: 'xy' },
+      { h: 'Y<small>con evento ÷ ' + nb + '</small>', f: r => pct(r.pt[1], 2), cls: 'xy' }],
+    filas,
+    decInfo: 'Los mismos puntos, pero solo cada 10% de las filas recorridas. Se lee así: "si actúo sobre el 10% más propenso, capturo Y de los casos con evento a costa de X de los casos sin evento". Con trapecios entre puntos se aproxima el AUC, y de ahí el Gini.',
+    decCols: [
+      { h: "Corte<small>del más al menos propenso</small>", f: r => `Primer ${r.d * 10}%` },
+      { h: 'Filas', f: r => `${r.desde}–${r.hasta}` },
+      { h: 'Con evento<small>en el tramo</small>', f: r => r.eCon },
+      { h: 'Sin evento<small>en el tramo</small>', f: r => r.eSin },
+      { h: 'X', f: r => pct(r.pt[0], 2), cls: 'xy' },
+      { h: 'Y', f: r => pct(r.pt[1], 2), cls: 'xy' },
+      { h: 'Área del tramo<small>(X − X ant.) × (Y + Y ant.) ÷ 2</small>', f: r => r.a.toFixed(4) }],
+    dec: out,
+    decPie: `<td colspan="6">AUC ≈ ${area.toFixed(4)} → Gini ≈ 2 × ${area.toFixed(4)} − 1 = ${(2 * area - 1).toFixed(3)} <span class="mini">(exacto con todas las filas: AUC ${auc.toFixed(4)}, Gini ${G.toFixed(3)})</span></td><td>${area.toFixed(4)}</td>`
+  });
+}
+
+// ---------- Eventos ----------
+$('bEj').onclick = () => cargar(ejemploDatos(), 'Datos de ejemplo');
+$('fCsv').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => { try { cargar(parseCSV(rd.result), f.name); } catch (err) { limpiar(); msg('err', err.message); } };
+  rd.readAsText(f); e.target.value = '';
+};
+$('bDesc').onclick = () => {
+  const d = ejemploDatos(), csv = [d.cols.join(','), ...d.rows.map(r => r.join(','))].join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = 'ejemplo_gini.csv'; a.click(); URL.revokeObjectURL(a.href);
+};
+$('pPrev').onclick = () => { if (pag > 0){ pag--; pintarPagina(); } };
+$('pNext').onclick = () => { if (tabla && (pag + 1) * POR_PAG < tabla.filas.length){ pag++; pintarPagina(); } };
+['selT', 'selS', 'selD'].forEach(id => $(id).onchange = calcular);
+$('sDes').oninput = labDes; $('sMod').oninput = labMod;
+$('ordDes').onchange = labDes; $('ordMod').onchange = labMod;
+$('dDes').addEventListener('toggle', labDes); $('dMod').addEventListener('toggle', labMod);
+let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { labDes(); labMod(); if (ultimoPlot) plot($('cvRes'), ultimoPlot); }, 150); });
+
+cargar(ejemploDatos(), 'Datos de ejemplo');
+</script>
+</body>
+</html>
