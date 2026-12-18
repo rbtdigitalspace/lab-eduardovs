@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Simulador Serial UART</title>
+<style>
+:root{--bg:#0e1116;--panel:#171b22;--line:#2a313c;--txt:#e6e9ef;--muted:#8b94a3;--tx:#39d353;--rx:#4fa3ff;--led:#ff3b3b;--warn:#ffd23f}
+*{box-sizing:border-box}
+body{margin:0;padding:16px;background:var(--bg);color:var(--txt);font-family:system-ui,"Segoe UI",sans-serif}
+h1{font-size:20px;margin:0 0 4px}
+p.sub{color:var(--muted);margin:0 0 14px;font-size:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button{background:#2b6cff;color:#fff;border:0;border-radius:8px;padding:8px 14px;font-size:15px;cursor:pointer}
+button.sec{background:#333b47}
+input[type=text]{background:#0b0e13;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:15px;font-family:monospace;min-width:180px}
+.devices{display:grid;grid-template-columns:1fr auto 1fr;gap:10px}
+.dev{border:2px solid var(--line);border-radius:10px;padding:10px}
+.dev h3{margin:0 0 6px;font-size:15px}
+.wires{display:flex;flex-direction:column;justify-content:center;font-family:monospace;font-size:13px;gap:10px;text-align:center}
+.wires .a{color:var(--tx)} .wires .b{color:var(--rx)}
+.mem{font-family:monospace;font-size:20px;background:#0b0e13;border-radius:6px;padding:6px 8px;min-height:38px;word-break:break-all}
+.small{font-size:12px;color:var(--muted);margin:6px 0 4px}
+.estado{font-size:13px;color:var(--muted);margin-top:6px;min-height:18px}
+.estado.ok{color:var(--tx)} .estado.run{color:var(--warn)}
+canvas{width:100%;height:170px;display:block;background:#05070a;border-radius:6px}
+.label{font-size:13px;margin:0 0 6px;color:var(--muted)}
+.label b.a{color:var(--tx)} .label b.b{color:var(--rx)}
+.leds{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.led{width:48px;text-align:center;font-size:11px;color:var(--muted)}
+.led b{display:block;width:30px;height:30px;margin:0 auto 3px;border-radius:50%;background:#3a1414;line-height:30px;color:#fff;font-size:13px}
+.led.on b{background:var(--led);box-shadow:0 0 12px var(--led)}
+.led.cur b{outline:2px solid var(--warn);outline-offset:2px}
+.info{font-family:monospace;font-size:14px;margin-top:8px}
+@media(max-width:640px){.devices{grid-template-columns:1fr}.wires{flex-direction:row;justify-content:space-around}}
+</style>
+</head>
+<body>
+<h1>Simulador de comunicación serial (UART)</h1>
+<p class="sub">Arduino Uno ⇄ Módulo Wi-Fi · 2 cables de datos · 8 bits por letra, con bit de inicio y de parada</p>
+
+<div class="panel controls">
+  <button id="play">▶ Play</button>
+  <input id="msg" type="text" value="AT" placeholder="Escribe la orden">
+  <button id="send">Enviar</button>
+  <label>Velocidad: <input id="vel" type="range" min="40" max="1500" value="400"></label>
+  <span id="velTxt"></span>
+</div>
+
+<div class="panel devices">
+  <div class="dev">
+    <h3>🟦 Arduino Uno</h3>
+    <div class="small">Cola por enviar:</div>
+    <div class="mem" id="colaArd"></div>
+    <div class="small">Oído (lo que va escuchando del módulo):</div>
+    <div class="mem" id="memArd"></div>
+    <div class="estado" id="estArd">Listo para enviar.</div>
+  </div>
+  <div class="wires">
+    <div class="a">TX ───────▶ RX</div>
+    <div class="b">RX ◀─────── TX</div>
+  </div>
+  <div class="dev">
+    <h3>📶 Módulo Wi-Fi</h3>
+    <div class="small">Memoria (lo que va escuchando del Arduino):</div>
+    <div class="mem" id="memMod"></div>
+    <div class="estado" id="estMod">Escuchando...</div>
+  </div>
+</div>
+
+<div class="panel">
+  <p class="label">Cable 1 · <b class="a">Arduino TX → Módulo RX</b> · líneas verticales = cortes de cada bit · puntos amarillos = momento en que el receptor lee (al medio del bit)</p>
+  <canvas id="cvTX"></canvas>
+  <div class="leds" id="leds"></div>
+  <div class="info" id="info"></div>
+</div>
+
+<div class="panel">
+  <p class="label">Cable 2 · <b class="b">Módulo TX → Arduino RX</b> · la respuesta del módulo</p>
+  <canvas id="cvRX"></canvas>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const BITS_VISIBLES = 30;              // cuántos bits caben en la pantalla
+let running = false, t = 0, last = 0;  // t = tiempo simulado en ms
+let memModulo = '', memArduino = '', pendiente = null;
+
+const msBit = () => +$('vel').value;
+$('velTxt').textContent = msBit() + ' ms por bit';
+$('vel').oninput = () => $('velTxt').textContent = msBit() + ' ms por bit';
+
+// ---------- Trama UART 8N1 ----------
+function trama(ch){
+  let c = ch.charCodeAt(0);
+  if (c > 127) { ch = '?'; c = 63; }          // solo ASCII básico
+  const bits = [0];                           // bit de inicio
+  for (let i = 0; i < 8; i++) bits.push((c >> i) & 1); // primero el bit menos significativo
+  bits.push(1);                               // bit de parada
+  return { ch, code: c, bits };
+}
+const nombre = ch => ch === '\n' ? 'ENTER' : ch === ' ' ? 'espacio' : ch;
+
+// ---------- Un cable ----------
+function crearLinea(canvasId, color, onByte){
+  return { cv: $(canvasId), color, onByte, cola: [], frame: null, bitN: 0, bitIni: 0,
+           nivel: 1, hist: [{ t: 0, v: 1, bit: false }], muestras: [],
+           rx: { estado: 'espera', bits: [] } };
+}
+function enviarTexto(L, txt){ for (const ch of txt) L.cola.push(trama(ch)); }
+
+// El emisor: sube y baja el voltaje al ritmo acordado
+function avanzar(L){
+  const mb = msBit();
+  if (L.frame && t - L.bitIni < mb) return;          // el bit actual aún no termina
+  if (L.frame){ L.bitN++; if (L.bitN > 9) L.frame = null; }
+  if (!L.frame){
+    if (!L.cola.length){                             // nadie habla: la línea queda en 1
+      if (L.nivel !== 1){ L.nivel = 1; L.hist.push({ t, v: 1, bit: false }); }
+      return;
+    }
+    L.frame = L.cola.shift(); L.bitN = 0;
+  }
+  L.bitIni = t;
+  const v = L.frame.bits[L.bitN];
+  L.nivel = v;
+  L.hist.push({ t, v, bit: true });
+  L.muestras.push({ t: t + mb / 2, v, hecho: false }); // el receptor lee al medio
+}
+
+// El receptor: siempre escuchando, lee en el medio de cada bit
+function muestrear(L){
+  for (const m of L.muestras){
+    if (m.hecho || m.t > t) continue;
+    m.hecho = true; recibirBit(L, m.v);
+  }
+}
+function recibirBit(L, v){
+  const r = L.rx;
+  if (r.estado === 'espera'){ if (v === 0){ r.estado = 'datos'; r.bits = []; } return; }
+  if (r.estado === 'datos'){ r.bits.push(v); if (r.bits.length === 8) r.estado = 'parada'; return; }
+  if (r.estado === 'parada'){
+    r.estado = 'espera';
+    if (v === 1){
+      let code = 0; r.bits.forEach((b, i) => code |= b << i);
+      L.onByte(String.fromCharCode(code));
+    }
+  }
+}
+
+// ---------- Lógica de cada aparato ----------
+function setEstado(id, clase, texto){ const e = $(id); e.className = 'estado ' + clase; e.textContent = texto; }
+
+function moduloRecibe(ch){
+  if (ch === '\n'){
+    const orden = memModulo; memModulo = '';
+    setEstado('estMod', 'run', '⚙ Orden completa: "' + orden + '" → ejecutando...');
+    const resp = orden.toUpperCase().startsWith('AT') ? 'OK' : 'ERROR';
+    pendiente = { t: t + 6 * msBit(), resp, orden };   // tarda un poco en "pensar"
+  } else {
+    memModulo += ch;
+    setEstado('estMod', '', 'Escuchando... guardando en memoria');
+  }
+}
+function arduinoRecibe(ch){
+  if (ch === '\n'){
+    setEstado('estArd', 'ok', '📩 Respuesta recibida: "' + memArduino + '"');
+    memArduino = '';
+  } else memArduino += ch;
+}
+
+const TX = crearLinea('cvTX', '#39d353', moduloRecibe);   // Arduino → Módulo
+const RX = crearLinea('cvRX', '#4fa3ff', arduinoRecibe);  // Módulo → Arduino
+
+// ---------- Dibujo ----------
+function dibujar(L){
+  const cv = L.cv, dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== W * dpr || cv.height !== H * dpr){ cv.width = W * dpr; cv.height = H * dpr; }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const mb = msBit(), ventana = BITS_VISIBLES * mb, pxms = (W - 50) / ventana, t0 = t - ventana;
+  const X = tt => 50 + (tt - t0) * pxms, yA = 35, yB = H - 30, yU = (yA + yB) / 2;
+
+  while (L.hist.length > 1 && L.hist[1].t < t0) L.hist.shift();
+  L.muestras = L.muestras.filter(m => !(m.hecho && m.t < t0));
+
+  g.font = '11px monospace'; g.fillStyle = '#8b94a3';
+  g.fillText('5V = 1', 2, yA + 4); g.fillText('0V = 0', 2, yB + 4); g.fillText('umbral', 2, yU - 4);
+  g.strokeStyle = '#555'; g.setLineDash([5, 5]);
+  g.beginPath(); g.moveTo(50, yU); g.lineTo(W, yU); g.stroke(); g.setLineDash([]);
+
+  g.strokeStyle = '#253041';                       // cortes de cada bit
+  for (const p of L.hist){ if (!p.bit || p.t < t0) continue;
+    g.beginPath(); g.moveTo(X(p.t), 0); g.lineTo(X(p.t), H); g.stroke(); }
+
+  g.strokeStyle = L.color; g.lineWidth = 3; g.beginPath();  // señal de voltaje
+  let prev = null;
+  for (const p of L.hist){
+    const x = Math.max(50, X(p.t));
+    if (prev){ g.lineTo(x, prev.v ? yA : yB); g.lineTo(x, p.v ? yA : yB); }
+    else g.moveTo(x, p.v ? yA : yB);
+    prev = p;
+  }
+  g.lineTo(X(t), prev.v ? yA : yB); g.stroke(); g.lineWidth = 1;
+
+  for (const m of L.muestras){                      // lecturas del receptor
+    if (!m.hecho || m.t < t0) continue;
+    const x = X(m.t), y = m.v ? yA : yB;
+    g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill();
+    g.fillText(m.v, x - 3, m.v ? y - 10 : y + 18);
+  }
+}
+
+// LEDs de la trama actual
+const etiquetas = ['inicio', 'b0', 'b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'parada'];
+etiquetas.forEach(e => { const d = document.createElement('div'); d.className = 'led';
+  d.innerHTML = '<b></b>' + e; $('leds').appendChild(d); });
+
+function pintarUI(){
+  const f = TX.frame, els = $('leds').children;
+  for (let i = 0; i < 10; i++){
+    const v = f && i <= TX.bitN ? f.bits[i] : null;
+    els[i].className = 'led' + (v === 1 ? ' on' : '') + (f && i === TX.bitN ? ' cur' : '');
+    els[i].firstChild.textContent = v === null ? '' : v;
+  }
+  $('info').textContent = f
+    ? `Letra "${nombre(f.ch)}" = código ${f.code} = binario ${f.code.toString(2).padStart(8, '0')} (viaja al revés: primero b0)`
+    : 'Línea en reposo: se queda en 1 (5 V) hasta que alguien hable.';
+  $('colaArd').textContent = TX.cola.map(x => x.ch === '\n' ? '⏎' : x.ch).join('');
+  $('memMod').textContent = memModulo + '▌';
+  $('memArd').textContent = memArduino + '▌';
+}
+
+// ---------- Bucle principal ----------
+function loop(now){
+  const dt = Math.min(now - last, 50); last = now;
+  if (running){
+    t += dt;
+    for (const L of [TX, RX]){ avanzar(L); muestrear(L); }
+    if (pendiente && t >= pendiente.t){
+      enviarTexto(RX, pendiente.resp + '\n');
+      setEstado('estMod', 'ok', '✅ Ejecutó "' + pendiente.orden + '" y responde ' + pendiente.resp);
+      pendiente = null;
+    }
+  }
+  pintarUI(); dibujar(TX); dibujar(RX);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(n => { last = n; loop(n); });
+
+// ---------- Controles ----------
+function setRunning(v){ running = v; $('play').textContent = running ? '⏸ Pausa' : '▶ Play'; }
+$('play').onclick = () => setRunning(!running);
+function enviar(){
+  const txt = $('msg').value; if (!txt) return;
+  enviarTexto(TX, txt + '\n');                       // el ENTER cierra la orden
+  setEstado('estArd', '', 'Enviando "' + txt + '"...');
+  setRunning(true);
+}
+$('send').onclick = enviar;
+$('msg').addEventListener('keydown', e => { if (e.key === 'Enter') enviar(); });
+</script>
+</body>
+</html>
