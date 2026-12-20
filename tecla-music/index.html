@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f19" />
+  <meta name="description" content="Juego de ritmo web inspirado en osu! que genera mapas de flechas a partir de tu música, con teclas, fondo y notas totalmente personalizables." />
+  <title>PulseFlow — Juego de Ritmo</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <!-- Fondo dinámico (color o imagen personalizada) -->
+  <div id="custom-bg"></div>
+
+  <!-- Canvas exclusivo para las burbujas interactivas del inicio -->
+  <canvas id="bubbles-canvas"></canvas>
+
+  <!-- PANTALLA DE INICIO LIMPIA -->
+  <main id="start-screen" class="screen active">
+    <div class="glass-panel hero-box">
+      <h1 class="logo-title">Pulse<span>Flow</span></h1>
+      <p class="subtitle">Juega con la música demo o sube tu propia canción y deja que el ritmo genere el mapa.</p>
+
+      <div class="upload-group">
+        <span id="file-name" class="file-label">Cargando música demo...</span>
+        <label for="audio-upload" class="btn primary-btn">
+          Subir mi música (.mp3, .m4a, .wav, .ogg)
+        </label>
+        <input type="file" id="audio-upload" class="visually-hidden" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg" />
+        <button id="btn-use-demo" class="btn text-btn" hidden>Volver a la música demo</button>
+      </div>
+
+      <div class="action-buttons">
+        <button id="btn-start" class="btn accent-btn" disabled>Jugar</button>
+        <button id="btn-open-settings" class="btn secondary-btn">Personalizar</button>
+      </div>
+
+      <p id="loading-status" class="status-text"></p>
+    </div>
+  </main>
+
+  <!-- MODAL DE PERSONALIZACIÓN -->
+  <aside id="settings-modal" class="screen hidden">
+    <div class="glass-panel settings-box">
+      <div class="settings-header">
+        <h2>Personalización Total</h2>
+        <button id="btn-close-settings" class="icon-btn">&times;</button>
+      </div>
+
+      <div class="settings-grid">
+        <!-- Jugabilidad -->
+        <div class="setting-item">
+          <label for="scroll-speed">Velocidad de caída: <span id="val-speed">700</span> px/s</label>
+          <input type="range" id="scroll-speed" min="300" max="1400" step="50" value="700" />
+        </div>
+
+        <div class="setting-item">
+          <label for="offset">Ajuste de sincronía: <span id="val-offset">0</span> ms</label>
+          <input type="range" id="offset" min="-200" max="200" step="10" value="0" />
+          <small class="hint">Si las notas llegan antes que el sonido (común con audífonos bluetooth), súbelo.</small>
+        </div>
+
+        <div class="setting-item">
+          <label for="difficulty-select">Dificultad del mapa</label>
+          <select id="difficulty-select">
+            <option value="easy">Fácil — Pulso principal y lectura limpia</option>
+            <option value="normal" selected>Normal — Ritmo balanceado y variado</option>
+            <option value="hard">Difícil — Más ataques, cortes y alternancias</option>
+            <option value="expert">Experto — Alta densidad y patrones rápidos</option>
+          </select>
+        </div>
+
+        <!-- Teclas Personalizables -->
+        <div class="setting-item">
+          <label>Teclas de carriles en PC (clic y presiona una tecla). En celular se juega tocando los carriles.</label>
+          <div class="keybinds-row">
+            <button type="button" class="btn secondary-btn small-btn keybind-btn" data-lane="0">← : ArrowLeft</button>
+            <button type="button" class="btn secondary-btn small-btn keybind-btn" data-lane="1">↓ : ArrowDown</button>
+            <button type="button" class="btn secondary-btn small-btn keybind-btn" data-lane="2">↑ : ArrowUp</button>
+            <button type="button" class="btn secondary-btn small-btn keybind-btn" data-lane="3">→ : ArrowRight</button>
+          </div>
+        </div>
+
+        <!-- Apariencia de Flechas -->
+        <div class="setting-item">
+          <label for="arrow-shape">Estilo de nota</label>
+          <select id="arrow-shape">
+            <option value="arrow">Flechas Clásicas</option>
+            <option value="circle">Círculos (Estilo osu!)</option>
+            <option value="bar">Barras Rectangulares</option>
+          </select>
+        </div>
+
+        <div class="setting-item colors-row">
+          <div>
+            <label for="color-left">Izquierda (←)</label>
+            <input type="color" id="color-left" value="#ff4d6d" />
+          </div>
+          <div>
+            <label for="color-down">Abajo (↓)</label>
+            <input type="color" id="color-down" value="#00b4d8" />
+          </div>
+          <div>
+            <label for="color-up">Arriba (↑)</label>
+            <input type="color" id="color-up" value="#06d6a0" />
+          </div>
+          <div>
+            <label for="color-right">Derecha (→)</label>
+            <input type="color" id="color-right" value="#ffd166" />
+          </div>
+        </div>
+
+        <!-- Fondo y Burbujas -->
+        <div class="setting-item">
+          <label for="bg-color">Color base del fondo</label>
+          <input type="color" id="bg-color" value="#0b0f19" />
+        </div>
+
+        <div class="setting-item">
+          <label for="bg-image-upload" class="btn secondary-btn small-btn">Subir Imagen de Fondo</label>
+          <input type="file" id="bg-image-upload" class="visually-hidden" accept="image/*" />
+          <button id="btn-clear-bg" class="btn text-btn">Quitar imagen</button>
+        </div>
+
+        <div class="setting-item">
+          <label for="bg-dim">Opacidad oscura en juego: <span id="val-dim">65</span>%</label>
+          <input type="range" id="bg-dim" min="0" max="95" step="5" value="65" />
+        </div>
+
+        <div class="setting-item">
+          <label for="bubble-color">Color de burbujas</label>
+          <input type="color" id="bubble-color" value="#38bdf8" />
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- PANTALLA DE JUEGO -->
+  <section id="game-screen" class="screen hidden">
+    <div id="game-dimmer"></div>
+    <div class="hud">
+      <div class="hud-stat">PUNTOS <span id="hud-score">0</span></div>
+      <div class="hud-stat">COMBO <span id="hud-combo">0x</span></div>
+      <div class="hud-stat">PRECISIÓN <span id="hud-acc">100%</span></div>
+      <button id="btn-exit-game" class="btn secondary-btn small-btn">Salir</button>
+    </div>
+    <canvas id="game-canvas"></canvas>
+  </section>
+
+  <!-- PANTALLA DE RESULTADOS -->
+  <section id="results-screen" class="screen hidden">
+    <div class="glass-panel results-box">
+      <h2>¡Canción Completada!</h2>
+      <div class="results-stats">
+        <p>Puntuación Final: <strong id="res-score">0</strong></p>
+        <p>Combo Máximo: <strong id="res-max-combo">0x</strong></p>
+        <p>Precisión: <strong id="res-acc">0%</strong></p>
+        <p class="breakdown" id="res-breakdown"></p>
+      </div>
+      <button id="btn-back-menu" class="btn primary-btn">Volver al Inicio</button>
+    </div>
+  </section>
+
+  <script src="js/bubbles.js"></script>
+  <script src="js/audioAnalyzer.js"></script>
+  <script src="js/demoSong.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
