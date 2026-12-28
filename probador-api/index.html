@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Probador de API | RBT Digital Solutions</title>
+<meta name="description" content="Envía peticiones a una API REST y mira qué responde, sin instalar nada.">
+<meta name="referrer" content="no-referrer">
+<style>
+:root{
+  --tinta:#10313d; --suave:#4c6872; --linea:#b9cbd0; --fondo:#dfe9eb; --hoja:#fff;
+  --ida:#f2b705; --ida-claro:#fff6d6; --vuelta:#0b7285; --bien:#1b7a3d; --mal:#b3261e;
+  --codigo:Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fondo);color:var(--tinta);font:16px/1.5 "Segoe UI Variable Text","Segoe UI",Candara,"Noto Sans",sans-serif}
+[hidden]{display:none!important}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--vuelta);outline-offset:2px}
+.ancho{max-width:1360px;margin:0 auto;padding:0 24px}
+header{background:var(--tinta);color:#fff;padding:26px 0 74px}
+header .ancho{display:flex;gap:16px 32px;align-items:end;justify-content:space-between;flex-wrap:wrap}
+h1{font-size:34px;line-height:1.1;margin:0 0 6px;font-weight:650;letter-spacing:-.01em}
+header p{margin:0;color:#c9dbe0;max-width:60ch}
+.guardadas{display:flex;gap:8px;flex-wrap:wrap}
+.guardadas button{background:none;border:1px solid #6f8d97;color:#fff;padding:7px 13px;border-radius:4px}
+.guardadas button:hover{background:#1d4653}
+main.ancho{margin-top:-48px;padding-bottom:40px}
+.barra{background:var(--hoja);border-radius:6px;padding:16px;display:grid;grid-template-columns:auto 1fr auto;gap:10px;box-shadow:0 2px 0 var(--linea)}
+.barra .elegir{grid-column:1/-1;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.barra .elegir select{flex:1;min-width:200px;max-width:460px}
+input,select,textarea{background:#fff;border:1px solid #7d969e;border-radius:4px;padding:9px 11px;min-width:0}
+#metodo{font-weight:650}
+#url{font-family:var(--codigo);font-size:15px;width:100%}
+.enviar{background:var(--ida);border:0;border-radius:4px;padding:9px 28px;font-weight:650;color:#2b2100}
+.enviar:hover{background:#ffc91f}
+.enviar.cancelar{background:var(--tinta);color:#fff}
+.nota{grid-column:1/-1;margin:0;color:var(--suave);font-size:15px;max-width:95ch}
+/* El cable: une lo que envías con lo que vuelve */
+.mesa{display:grid;grid-template-columns:minmax(0,1fr) 116px minmax(0,1fr);margin-top:22px}
+.hoja{background:var(--hoja);border-radius:6px;border-top:7px solid var(--ida);padding:16px 18px 18px;display:flex;flex-direction:column;min-height:520px;min-width:0}
+.hoja.respuesta{border-top-color:var(--vuelta)}
+.hoja h2{font-size:21px;margin:0;font-weight:650}
+.sub{color:var(--suave);margin:0 0 12px;font-size:15px;overflow-wrap:anywhere}
+.cable{display:flex;flex-direction:column;justify-content:center;gap:26px;text-align:center;font-size:14px;color:var(--suave)}
+.hilo{height:5px;background:var(--linea);position:relative;margin:4px 0}
+.hilo::after{content:"";position:absolute;top:-5px;right:-1px;border:7.5px solid transparent;border-left:12px solid var(--linea);border-right:0}
+.hilo.v::after{right:auto;left:-1px;border-left:0;border-right:12px solid var(--linea)}
+.hilo i{position:absolute;inset:0;transform:scaleX(0);transform-origin:left;background:var(--ida)}
+.hilo.v i{transform-origin:right;background:var(--vuelta)}
+.enviando .hilo.i i,.listo .hilo i{transform:scaleX(1);transition:transform .35s}
+.enviando .hilo.i::after,.listo .hilo.i::after{border-left-color:var(--ida)}
+.listo .hilo.v::after{border-right-color:var(--vuelta)}
+.fallo .hilo.i i{transform:scaleX(.5);background:var(--mal)}
+#estado{font-size:30px;font-weight:700;line-height:1.1;color:var(--tinta);font-variant-numeric:tabular-nums}
+.bien #estado{color:var(--bien)} .mal #estado{color:var(--mal)}
+[role=tablist]{display:flex;gap:18px;border-bottom:1px solid var(--linea);margin-bottom:12px;flex-wrap:wrap}
+[role=tab]{background:none;border:0;border-bottom:3px solid transparent;padding:6px 0;color:var(--suave)}
+[role=tab][aria-selected=true]{color:var(--tinta);border-color:var(--tinta);font-weight:650}
+[role=tabpanel]{flex:1;display:flex;flex-direction:column;min-height:0;min-width:0}
+textarea{flex:1;min-height:300px;width:100%;resize:vertical;font:14px/1.55 var(--codigo);tab-size:2}
+pre{margin:0;flex:1;font:14px/1.55 var(--codigo);white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f7f8;padding:12px;border-radius:4px;max-height:640px;overflow:auto}
+pre .k{color:#0b5c6b;font-weight:600} pre .s{color:#8a4b00} pre .n{color:#6a2c91}
+.fila{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr) auto;gap:6px;margin-bottom:6px}
+.fila input{font:14px var(--codigo)}
+.chico{background:#fff;border:1px solid #7d969e;border-radius:4px;padding:6px 12px;font-size:15px}
+.chico:hover{background:var(--fondo)}
+.pie{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
+.aviso{color:var(--mal);font-size:15px}
+.archivos{background:#e2f1f3;border-left:5px solid var(--vuelta);padding:10px 12px;margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.archivos a{color:#075463;font-weight:600;background:#fff;padding:5px 10px;border-radius:4px}
+#vacio,#error{color:var(--suave);max-width:56ch}
+#error{color:var(--tinta)} #error h3{margin:0 0 6px;color:var(--mal);font-size:18px} #error li{margin-bottom:8px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0;font:14px/1.5 var(--codigo)}
+dt{font-weight:600} dd{margin:0;overflow-wrap:anywhere}
+details{margin-top:22px;background:var(--hoja);border-radius:6px;padding:14px 18px}
+summary{font-weight:650;cursor:pointer}
+.codigos{columns:2;column-gap:40px;padding-left:20px;margin-bottom:0}
+.codigos li{break-inside:avoid;margin-bottom:6px}
+@media(max-width:900px){
+  .ancho{padding:0 14px}
+  .mesa{grid-template-columns:minmax(0,1fr)}
+  .cable{flex-direction:row;padding:14px 0;align-items:center}.cable>div{flex:1}
+  .hoja{min-height:360px}.codigos{columns:1}
+}
+@media(max-width:560px){.barra{grid-template-columns:auto 1fr}#url{grid-column:1/-1;grid-row:2}.fila{grid-template-columns:1fr auto}.fila .valor{grid-row:2}h1{font-size:28px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="ancho">
+  <div><h1>Probador de API</h1><p>Envía un mensaje a otro sistema y mira qué te responde.</p></div>
+  <div class="guardadas">
+    <button type="button" id="guardar">Guardar petición</button>
+    <button type="button" id="exportar">Descargar mis peticiones</button>
+    <button type="button" id="importar">Cargar peticiones</button>
+    <input type="file" id="archivo" accept=".json,application/json" hidden>
+  </div>
+</div></header>
+
+<main class="ancho">
+  <form class="barra" id="form">
+    <div class="elegir">
+      <label for="ejemplo">Empieza con</label>
+      <select id="ejemplo"></select>
+      <button type="button" class="chico" id="borrar" hidden>Borrar guardada</button>
+    </div>
+    <select id="metodo" aria-label="Método">
+      <option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option>
+    </select>
+    <input id="url" type="url" required placeholder="https://dominio.com/api/ruta" aria-label="Dirección de la API" autocomplete="off" spellcheck="false">
+    <button class="enviar" id="enviar">Enviar</button>
+    <p class="nota" id="nota" aria-live="polite"></p>
+  </form>
+
+  <div class="mesa" id="mesa">
+    <section class="hoja" aria-labelledby="t1">
+      <h2 id="t1">Lo que envías</h2><p class="sub">Desde tu navegador</p>
+      <div role="tablist" aria-label="Partes del envío">
+        <button role="tab" type="button" aria-controls="p-cuerpo">Cuerpo</button>
+        <button role="tab" type="button" aria-controls="p-cab">Cabeceras</button>
+        <button role="tab" type="button" aria-controls="p-comp">Mensaje completo</button>
+      </div>
+      <div role="tabpanel" id="p-cuerpo">
+        <textarea id="cuerpo" spellcheck="false" aria-label="Cuerpo del mensaje en JSON"></textarea>
+        <div class="pie"><button type="button" class="chico" id="ordenar">Ordenar JSON</button><span class="aviso" id="avisoJson" role="status"></span></div>
+      </div>
+      <div role="tabpanel" id="p-cab">
+        <div id="cabeceras"></div>
+        <div class="pie"><button type="button" class="chico" id="agregar">Agregar cabecera</button></div>
+        <p class="sub" style="margin-top:12px">Las cabeceras dicen quién envía y en qué formato. Las claves se ocultan y nunca se guardan ni se descargan.</p>
+      </div>
+      <div role="tabpanel" id="p-comp">
+        <pre id="completo" tabindex="0"></pre>
+        <div class="pie"><button type="button" class="chico" id="curl">Copiar como curl</button></div>
+      </div>
+    </section>
+
+    <div class="cable" aria-live="polite">
+      <div>Petición<div class="hilo i"><i></i></div></div>
+      <div><div id="estado">–</div><div id="estadoTexto">sin enviar</div></div>
+      <div><div class="hilo v"><i></i></div>Respuesta</div>
+    </div>
+
+    <section class="hoja respuesta" aria-labelledby="t2">
+      <h2 id="t2">Lo que responde</h2><p class="sub" id="resumen">Desde el servidor</p>
+      <p id="vacio">Presiona Enviar. Aquí aparece la respuesta del otro sistema.</p>
+      <div id="error" hidden></div>
+      <div id="resp" hidden style="display:contents">
+        <div role="tablist" aria-label="Partes de la respuesta">
+          <button role="tab" type="button" aria-controls="r-cuerpo">Cuerpo</button>
+          <button role="tab" type="button" aria-controls="r-cab">Cabeceras</button>
+        </div>
+        <div role="tabpanel" id="r-cuerpo">
+          <div class="archivos" id="archivos" hidden></div>
+          <div class="archivos" id="ofrece" hidden><label for="deApi">Ejemplos que ofrece esta API</label><select id="deApi"></select><button type="button" class="chico" id="tomar">Usar ejemplo</button></div>
+          <pre id="salida" tabindex="0"></pre>
+          <div class="pie"><button type="button" class="chico" id="reusar">Usar como cuerpo del envío</button><button type="button" class="chico" id="copiar">Copiar respuesta</button></div>
+        </div>
+        <div role="tabpanel" id="r-cab"><dl id="cabResp"></dl>
+          <p class="sub" style="margin-top:12px">Si la API está en otro dominio, el navegador solo muestra algunas cabeceras.</p></div>
+      </div>
+    </section>
+  </div>
+
+  <details>
+    <summary>Qué significa el número de la respuesta</summary>
+    <ul class="codigos">
+      <li><b>200</b> Todo bien.</li><li><b>201</b> Se creó lo que pediste.</li>
+      <li><b>400</b> El servidor no entendió el mensaje, por ejemplo un JSON mal escrito.</li>
+      <li><b>401</b> Falta la clave o no es válida.</li><li><b>403</b> La clave es válida, pero no tiene permiso.</li>
+      <li><b>404</b> Esa dirección o ese dato no existe.</li><li><b>405</b> La dirección existe, pero no acepta ese método.</li>
+      <li><b>422</b> El JSON está bien escrito, pero algún dato no es válido.</li>
+      <li><b>429</b> Demasiadas peticiones seguidas.</li><li><b>500</b> Falló el servidor, no tu mensaje.</li>
+    </ul>
+  </details>
+</main>
+
+<script>
+(function () {
+'use strict';
+const $ = id => document.getElementById(id);
+const CLAVE = 'rbt_probador_api';
+const JSON_CAB = [['Content-Type', 'application/json']];
+
+/* El probador no depende de ninguna API: estos ejemplos son solo de práctica. */
+const EJEMPLOS = [
+  { grupo: 'Nueva', nombre: 'Petición en blanco', metodo: 'POST', url: '', cabeceras: JSON_CAB, cuerpo: {}, nota: 'Escribe la dirección de la API que quieres probar. Si pide una clave, agrégala en Cabeceras.' },
+  { grupo: 'Práctica con una API pública', nombre: 'Pedir un dato (GET)', metodo: 'GET', url: 'https://jsonplaceholder.typicode.com/posts/1', cabeceras: [], cuerpo: '',
+    nota: 'GET solo pide información, por eso no lleva cuerpo. JSONPlaceholder es una API pública de práctica.' },
+  { grupo: 'Práctica con una API pública', nombre: 'Enviar un dato nuevo (POST)', metodo: 'POST', url: 'https://jsonplaceholder.typicode.com/posts', cabeceras: JSON_CAB,
+    cuerpo: { title: 'Mi primera API', body: 'Hola desde el hub', userId: 1 },
+    nota: 'POST envía datos en el cuerpo. El servidor responde 201 y agrega un id. Es de práctica: no guarda nada de verdad.' },
+  { grupo: 'Práctica con una API pública', nombre: 'Provocar un error 404', metodo: 'GET', url: 'https://jsonplaceholder.typicode.com/posts/99999', cabeceras: [], cuerpo: '',
+    nota: 'Este dato no existe. El servidor sí responde, pero con un número que avisa del problema.' }
+];
+
+const esSecreta = n => /key|token|secret|authorization|cookie|password|clave/i.test(n);
+const llevaCuerpo = () => $('metodo').value !== 'GET';
+let guardadas = leer(), control = null, textoResp = '', enlaces = [], ofrecidos = [], origenResp = '';
+
+/* La clave se recuerda solo mientras la página está abierta, y solo para el sitio donde se escribió. */
+const claves = {};
+const idClave = n => { try { return new URL($('url').value).origin + ' ' + n.toLowerCase(); } catch (e) { return ''; } };
+
+/* ---------- peticiones guardadas ---------- */
+function leer() {
+  try { return limpiar(JSON.parse(localStorage.getItem(CLAVE)) || []); } catch (e) { return []; }
+}
+function limpiar(lista) {
+  if (!Array.isArray(lista)) throw new Error();
+  return lista.filter(p => p && typeof p.nombre === 'string' && typeof p.url === 'string').map(p => ({
+    nombre: p.nombre.slice(0, 80), url: p.url,
+    metodo: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(p.metodo) ? p.metodo : 'POST',
+    cabeceras: (Array.isArray(p.cabeceras) ? p.cabeceras : []).filter(Array.isArray)
+      .map(([n, v]) => [String(n || ''), esSecreta(String(n)) ? '' : String(v || '')]),
+    cuerpo: typeof p.cuerpo === 'string' ? p.cuerpo : JSON.stringify(p.cuerpo || {}, null, 2)
+  }));
+}
+function persistir() {
+  try { localStorage.setItem(CLAVE, JSON.stringify(guardadas)); return true; } catch (e) { return false; }
+}
+function pintarLista(valor) {
+  const s = $('ejemplo'); s.textContent = '';
+  const grupos = {};
+  const poner = (titulo, p, id) => {
+    if (!grupos[titulo]) { grupos[titulo] = document.createElement('optgroup'); grupos[titulo].label = titulo; s.append(grupos[titulo]); }
+    grupos[titulo].append(new Option(p.nombre, id));
+  };
+  EJEMPLOS.forEach((p, i) => poner(p.grupo, p, 'e' + i)); guardadas.forEach((p, i) => poner('Guardadas', p, 'g' + i));
+  s.value = valor; $('borrar').hidden = valor[0] !== 'g';
+}
+function cargar(valor) {
+  const p = (valor[0] === 'g' ? guardadas : EJEMPLOS)[+valor.slice(1)];
+  $('metodo').value = p.metodo; $('url').value = p.url;
+  $('cuerpo').value = typeof p.cuerpo === 'string' ? p.cuerpo : JSON.stringify(p.cuerpo, null, 2);
+  $('cabeceras').textContent = ''; p.cabeceras.forEach(c => fila(c[0], c[1] || (esSecreta(c[0]) && claves[idClave(c[0])]) || ''));
+  $('nota').textContent = p.nota || (p.cabeceras.some(c => esSecreta(c[0])) ? 'Vuelve a escribir la clave en Cabeceras: por seguridad no se guarda.' : '');
+  $('borrar').hidden = valor[0] !== 'g';
+  if (control) control.abort();
+  limpiarRespuesta(); cambio();
+  $(cabecerasVacias() || !llevaCuerpo() ? 'p-cab' : 'p-cuerpo').mostrar();
+}
+
+/* ---------- cabeceras ---------- */
+function fila(nombre, valor) {
+  const f = document.createElement('div'); f.className = 'fila';
+  const n = document.createElement('input'), v = document.createElement('input'), x = document.createElement('button');
+  n.value = nombre || ''; v.value = valor || ''; v.className = 'valor';
+  n.placeholder = 'Nombre'; v.placeholder = 'Valor';
+  n.setAttribute('aria-label', 'Nombre de la cabecera'); v.setAttribute('aria-label', 'Valor de la cabecera');
+  n.autocomplete = 'off'; v.autocomplete = 'new-password'; n.spellcheck = v.spellcheck = false;
+  const tipo = () => { v.type = esSecreta(n.value) ? 'password' : 'text'; };
+  tipo(); n.addEventListener('input', tipo);
+  x.type = 'button'; x.className = 'chico'; x.textContent = 'Quitar'; x.onclick = () => { f.remove(); cambio(); };
+  f.append(n, v, x); $('cabeceras').append(f); return n;
+}
+const cabecerasVacias = () => cabeceras().some(c => esSecreta(c[0]) && !c[1]);
+const cabeceras = () => [...document.querySelectorAll('.fila')]
+  .map(f => [f.children[0].value.trim(), f.children[1].value.trim()]).filter(c => c[0]);
+
+/* ---------- vista del mensaje ---------- */
+function cambio() {
+  const cuerpo = $('cuerpo'), con = llevaCuerpo(), txt = cuerpo.value.trim();
+  cuerpo.disabled = $('ordenar').disabled = !con;
+  cuerpo.placeholder = con ? '{ }' : 'GET no lleva cuerpo. Para enviar datos, cambia a POST.';
+  let mal = '';
+  if (con && txt && declaraJson()) { try { JSON.parse(txt); } catch (e) { mal = 'JSON mal escrito: ' + donde(e, txt); } }
+  $('avisoJson').textContent = mal;
+  let ruta = $('url').value, host = '';
+  try { const u = new URL(ruta); ruta = u.pathname + u.search; host = u.host; } catch (e) {}
+  $('completo').textContent = [$('metodo').value + ' ' + (ruta || '/') + ' HTTP/1.1', 'Host: ' + host]
+    .concat(cabeceras().map(([n, v]) => n + ': ' + (esSecreta(n) && v ? '(clave oculta)' : v))).join('\n')
+    + (con && txt ? '\n\n' + cuerpo.value : '');
+}
+const declaraJson = () => { const c = cabeceras().find(c => c[0].toLowerCase() === 'content-type'); return !c || /json/i.test(c[1]); };
+function donde(e, txt) {
+  const m = /position (\d+)/.exec(e.message);
+  if (m) return 'revisa la línea ' + txt.slice(0, +m[1]).split('\n').length + '.';
+  const l = /line (\d+)/.exec(e.message);
+  return l ? 'revisa la línea ' + l[1] + '.' : 'revisa comas, comillas y llaves.';
+}
+
+/* ---------- envío ---------- */
+function estado(clase, numero, texto) { $('mesa').className = 'mesa ' + clase; $('estado').textContent = numero; $('estadoTexto').textContent = texto; }
+function limpiarRespuesta() {
+  enlaces.forEach(URL.revokeObjectURL); enlaces = []; textoResp = '';
+  $('resp').hidden = true; $('resp').style.display = 'none'; $('error').hidden = true; $('vacio').hidden = false;
+  $('ofrece').hidden = $('reusar').hidden = true; ofrecidos = [];
+  $('archivos').hidden = true; $('archivos').textContent = ''; $('resumen').textContent = 'Desde el servidor';
+  estado('', '–', 'sin enviar');
+}
+async function enviar(ev) {
+  ev.preventDefault();
+  if (control) { control.abort(); return; }
+  cambio();
+  if (llevaCuerpo() && $('avisoJson').textContent && !confirm($('avisoJson').textContent + '\n\n¿Enviar de todos modos?')) return;
+  limpiarRespuesta(); $('vacio').hidden = true;
+  cabeceras().forEach(([n, v]) => { if (esSecreta(n) && v) claves[idClave(n)] = v; });
+  const mio = control = new AbortController();
+  let vencio = false; const reloj = setTimeout(() => { vencio = true; mio.abort(); }, 90000);
+  $('enviar').textContent = 'Cancelar'; $('enviar').classList.add('cancelar'); estado('enviando', '…', 'esperando');
+  const url = $('url').value.trim(), inicio = performance.now();
+  try {
+    const op = { method: $('metodo').value, headers: new Headers(cabeceras()), signal: mio.signal, credentials: 'omit' };
+    if (llevaCuerpo() && $('cuerpo').value.trim()) op.body = $('cuerpo').value;
+    origenResp = url;
+    const r = await fetch(url, op), blob = await r.blob();
+    if (control !== mio) return;
+    await mostrar(r, blob, Math.round(performance.now() - inicio));
+  } catch (e) {
+    if (control !== mio) return;
+    if (e.name === 'AbortError') {
+      if (vencio) fallo('El servidor no respondió en 90 segundos', ['Prueba otra vez. Si se repite, revisa el servidor.']);
+      else { limpiarRespuesta(); estado('', '–', 'cancelado'); }
+    } else if (/header|ISO-8859/i.test(e.message)) fallo('Una cabecera no es válida', ['Los nombres van sin espacios ni tildes, por ejemplo X-API-Key.']);
+    else fallo('El navegador no pudo leer una respuesta', causas(url));
+  } finally {
+    clearTimeout(reloj);
+    if (control === mio) { control = null; $('enviar').textContent = 'Enviar'; $('enviar').classList.remove('cancelar'); }
+  }
+}
+/* El navegador no dice el motivo exacto; se ordenan las causas más probables. */
+function causas(url) {
+  const lista = []; let u; try { u = new URL(url); } catch (e) { return ['La dirección no es válida. Debe empezar con https://']; }
+  const sin = h => h.replace(/^www\./, '');
+  if (!navigator.onLine) lista.push('No tienes conexión a internet.');
+  if (location.protocol === 'https:' && u.protocol === 'http:') lista.push('Esta página usa https y la API usa http. El navegador bloquea esa mezcla: usa https en la dirección.');
+  if (location.host !== u.host && sin(location.host) === sin(u.host)) lista.push('Una dirección tiene www y la otra no. Para el navegador son sitios distintos: abre las dos igual.');
+  if (location.origin !== u.origin) lista.push('La API no autoriza llamadas desde otra página (se llama CORS). El dueño de la API debe permitir ' + (location.origin === 'null' ? 'esta página' : location.origin) + ' en la cabecera Access-Control-Allow-Origin. También funciona si pones este probador en el mismo dominio de la API.');
+  lista.push('La dirección está mal escrita o el servidor está apagado.');
+  return lista;
+}
+function fallo(titulo, lista) {
+  estado('fallo mal', '✕', 'sin respuesta');
+  const c = $('error'); c.textContent = '';
+  const h = document.createElement('h3'); h.textContent = titulo; const ul = document.createElement('ul');
+  lista.forEach(t => { const li = document.createElement('li'); li.textContent = t; ul.append(li); });
+  c.append(h, ul); c.hidden = false; $('vacio').hidden = true;
+}
+async function mostrar(r, blob, ms) {
+  const tipo = (r.headers.get('content-type') || '').toLowerCase();
+  const TEXTOS = { 200: 'todo bien', 201: 'creado', 204: 'sin contenido', 400: 'mensaje no entendido', 401: 'clave no válida', 403: 'sin permiso', 404: 'no existe', 405: 'método no aceptado', 409: 'conflicto', 422: 'dato no válido', 429: 'demasiadas', 500: 'falló el servidor', 503: 'no disponible' };
+  estado('listo ' + (r.ok ? 'bien' : 'mal'), r.status, TEXTOS[r.status] || (r.ok ? 'correcto' : 'con error'));
+  const peso = blob.size < 1024 ? blob.size + ' bytes' : (blob.size / 1024).toFixed(1) + ' KB';
+  $('resumen').textContent = 'Tardó ' + (ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s') + ' y pesa ' + peso + (r.redirected ? '. Redirigió a ' + r.url : '');
+  $('resp').hidden = false; $('resp').style.display = 'contents';
+  const dl = $('cabResp'); dl.textContent = '';
+  r.headers.forEach((v, n) => { const a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = n; b.textContent = v; dl.append(a, b); });
+  const pre = $('salida'); pre.textContent = '';
+  if (/pdf|zip|octet-stream|image\/|audio\/|video\/|msword|officedocument|excel/.test(tipo)) {
+    const cd = /filename="?([^";]+)/i.exec(r.headers.get('content-disposition') || '');
+    archivo(blob, cd ? cd[1] : 'respuesta.' + (/pdf/.test(tipo) ? 'pdf' : /zip/.test(tipo) ? 'zip' : (/image\/(\w+)/.exec(tipo) || [])[1] || 'bin'));
+    pre.textContent = 'La respuesta es un archivo, no texto.';
+  } else {
+    textoResp = await blob.text(); let json;
+    try { json = JSON.parse(textoResp); } catch (e) { json = undefined; }
+    if (json !== undefined) { textoResp = JSON.stringify(json, null, 2); buscarArchivos(json, ''); verEjemplos(json); $('reusar').hidden = !json || typeof json !== 'object'; }
+    if (!textoResp) pre.textContent = 'El servidor respondió sin contenido.';
+    else if (textoResp.length > 300000) pre.textContent = textoResp.slice(0, 300000) + '\n\n(Se muestran los primeros 300 000 caracteres. Copiar respuesta la copia completa.)';
+    else if (json !== undefined) colorear(pre, textoResp); else pre.textContent = textoResp;
+  }
+  $('r-cuerpo').mostrar();
+}
+function colorear(pre, t) {
+  const re = /("(?:\\.|[^"\\])*")(\s*:)?|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\b(?:true|false|null)\b/g; let i = 0, m; const f = document.createDocumentFragment();
+  while ((m = re.exec(t))) {
+    f.append(t.slice(i, m.index)); const s = document.createElement('span');
+    s.className = m[1] ? (m[2] ? 'k' : 's') : 'n'; s.textContent = m[1] || m[0]; f.append(s, m[2] || ''); i = re.lastIndex;
+  }
+  f.append(t.slice(i)); pre.append(f);
+}
+
+/* ---------- archivos dentro de la respuesta (CDR, PDF, XML) ---------- */
+const FIRMAS = [['JVBERi', 'pdf', 'application/pdf'], ['UEsDB', 'zip', 'application/zip'], ['PD94', 'xml', 'application/xml'], ['iVBORw0KGgo', 'png', 'image/png'], ['/9j/', 'jpg', 'image/jpeg']];
+function buscarArchivos(x, ruta) {
+  if ($('archivos').querySelectorAll('a').length >= 20) return;
+  if (typeof x === 'string') {
+    if (/^https?:\/\/\S+\.(pdf|xml|zip|cdr)(\?\S*)?$/i.test(x)) { enlace(x, 'Abrir ' + ruta); return; }
+    const b = x.replace(/^data:[^,]*;base64,/, '').replace(/\s/g, ''), f = FIRMAS.find(f => b.startsWith(f[0]));
+    if (!f || b.length < 24 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b)) return;
+    try { archivo(new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: f[2] }), (ruta.replace(/[^\w-]+/g, '_') || 'archivo') + '.' + f[1]); } catch (e) {}
+  } else if (x && typeof x === 'object') Object.keys(x).forEach(k => buscarArchivos(x[k], ruta ? ruta + '.' + k : k));
+}
+function archivo(blob, nombre) { const u = URL.createObjectURL(blob); enlaces.push(u); enlace(u, 'Descargar ' + nombre).download = nombre; }
+function enlace(href, texto) {
+  const c = $('archivos'); if (c.hidden) { c.hidden = false; c.append('Archivos en la respuesta:'); }
+  const a = document.createElement('a'); a.href = href; a.textContent = texto; a.target = '_blank'; a.rel = 'noopener noreferrer'; c.append(a); return a;
+}
+
+/* ---------- ejemplos que ofrece la propia API ----------
+   Cualquier API puede ofrecerlos respondiendo una lista "ejemplos":
+   { "ejemplos": [ { "nombre": "Crear cliente", "metodo": "POST", "ruta": "clientes/crear", "cuerpo": { ... } } ] }
+   La ruta es relativa a la dirección consultada y siempre del mismo sitio. */
+function verEjemplos(json) {
+  const lista = [json].concat(json && typeof json === 'object' ? Object.values(json) : []).map(x => x && x.ejemplos).find(Array.isArray) || [];
+  ofrecidos = lista.filter(e => e && typeof e === 'object' && e.cuerpo !== undefined).slice(0, 200).map((e, i) => {
+    let url = origenResp;
+    try { const u = new URL(String(e.ruta || ''), origenResp); if (e.ruta && u.origin === new URL(origenResp).origin) url = u.href; } catch (x) {}
+    return { nombre: String(e.nombre || 'Ejemplo ' + (i + 1)), url, cuerpo: e.cuerpo,
+      metodo: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(e.metodo) ? e.metodo : 'POST' };
+  });
+  $('deApi').textContent = ''; ofrecidos.forEach((e, i) => $('deApi').append(new Option(e.nombre, i)));
+  $('ofrece').hidden = !ofrecidos.length;
+}
+function ponerCuerpo(c, nota) {
+  $('cuerpo').value = typeof c === 'string' ? c : JSON.stringify(c, null, 2);
+  $('nota').textContent = nota; cambio(); $('p-cuerpo').mostrar(); $('cuerpo').focus();
+}
+
+/* ---------- utilidades ---------- */
+async function copiar(texto, boton) {
+  const antes = boton.textContent;
+  try { await navigator.clipboard.writeText(texto); boton.textContent = 'Copiado'; } catch (e) { boton.textContent = 'No se pudo copiar'; }
+  setTimeout(() => { boton.textContent = antes; }, 1500);
+}
+function curl() {
+  const q = s => "'" + s.replace(/'/g, "'\\''") + "'";
+  return ['curl -X ' + $('metodo').value + ' ' + q($('url').value)]
+    .concat(cabeceras().map(([n, v]) => '-H ' + q(n + ': ' + (esSecreta(n) ? 'TU_CLAVE' : v))))
+    .concat(llevaCuerpo() && $('cuerpo').value.trim() ? ['-d ' + q($('cuerpo').value)] : []).join(' \\\n  ');
+}
+document.querySelectorAll('[role=tablist]').forEach(l => {
+  const tabs = [...l.children];
+  const ver = (t, foco) => { tabs.forEach(o => { const si = o === t; o.setAttribute('aria-selected', si); o.tabIndex = si ? 0 : -1; $(o.getAttribute('aria-controls')).hidden = !si; }); if (foco) t.focus(); };
+  tabs.forEach((t, i) => {
+    $(t.getAttribute('aria-controls')).mostrar = () => ver(t); t.onclick = () => ver(t);
+    t.onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) ver(tabs[(i + d + tabs.length) % tabs.length], true); };
+  });
+  ver(tabs[0]);
+});
+
+$('form').addEventListener('submit', enviar);
+$('form').parentNode.addEventListener('input', cambio);
+$('metodo').addEventListener('change', () => { cambio(); if (llevaCuerpo()) $('p-cuerpo').mostrar(); });
+$('ejemplo').addEventListener('change', e => cargar(e.target.value));
+$('agregar').onclick = () => fila().focus();
+$('ordenar').onclick = () => { try { $('cuerpo').value = JSON.stringify(JSON.parse($('cuerpo').value), null, 2); } catch (e) {} cambio(); };
+$('tomar').onclick = () => {
+  const e = ofrecidos[+$('deApi').value]; if (!e) return;
+  $('metodo').value = e.metodo; $('url').value = e.url;
+  ponerCuerpo(e.cuerpo, 'Ejemplo «' + e.nombre + '» listo. Cambia lo que quieras y presiona Enviar.');
+};
+$('reusar').onclick = () => {
+  if (!llevaCuerpo()) $('metodo').value = 'POST';
+  ponerCuerpo(textoResp, 'La respuesta pasó al cuerpo. Revisa la dirección antes de enviarla.');
+};
+$('curl').onclick = e => copiar(curl(), e.target);
+$('copiar').onclick = e => copiar(textoResp || $('salida').textContent, e.target);
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !control) { e.preventDefault(); $('form').requestSubmit(); } });
+$('guardar').onclick = () => {
+  const actual = $('ejemplo').value, nombre = (prompt('Nombre para esta petición:', actual[0] === 'g' ? guardadas[+actual.slice(1)].nombre : '') || '').trim();
+  if (!nombre) return;
+  const p = limpiar([{ nombre, metodo: $('metodo').value, url: $('url').value.trim(), cabeceras: cabeceras(), cuerpo: $('cuerpo').value }])[0];
+  let i = guardadas.findIndex(g => g.nombre === p.nombre); if (i < 0) i = guardadas.length; guardadas[i] = p;
+  const ok = persistir(); pintarLista('g' + i);
+  $('nota').textContent = ok ? 'Guardada en este navegador. Para pasarla a tu equipo, usa Descargar mis peticiones.' : 'El navegador no permitió guardarla. Usa Descargar mis peticiones para no perderla.';
+};
+$('borrar').onclick = () => {
+  const i = +$('ejemplo').value.slice(1); if (!confirm('¿Borrar «' + guardadas[i].nombre + '»?')) return;
+  guardadas.splice(i, 1); persistir(); pintarLista('e0'); cargar('e0');
+};
+$('exportar').onclick = () => {
+  if (!guardadas.length) { $('nota').textContent = 'Todavía no tienes peticiones. Primero usa Guardar petición.'; return; }
+  const a = document.createElement('a'), u = URL.createObjectURL(new Blob([JSON.stringify(guardadas, null, 2)], { type: 'application/json' }));
+  a.href = u; a.download = 'peticiones.json'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1000);
+};
+$('importar').onclick = () => $('archivo').click();
+$('archivo').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const n = limpiar(JSON.parse(await f.text())); if (!n.length) throw new Error();
+    n.forEach(p => { const i = guardadas.findIndex(g => g.nombre === p.nombre); if (i < 0) guardadas.push(p); else guardadas[i] = p; });
+    persistir(); pintarLista($('ejemplo').value); $('nota').textContent = 'Peticiones cargadas: ' + n.length + '. Están en la lista, en Guardadas.';
+  } catch (x) { $('nota').textContent = 'Ese archivo no tiene peticiones de este probador. Usa uno creado con Descargar mis peticiones.'; }
+};
+pintarLista('e0'); cargar('e0');
+})();
+</script>
+</body>
+</html>
