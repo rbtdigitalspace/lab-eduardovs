@@ -34,7 +34,7 @@ input:not([type=radio]){background:#fff;border:1px solid #7d969e;border-radius:4
 .nota{margin:6px 0 0;color:var(--suave);font-size:15px}
 .consejo:not(:empty){margin:8px 0 0;border-left:5px solid var(--llave);padding-left:10px;font-size:15px}.consejo{margin:0}
 #aviso{background:#fff;color:#b3261e;margin:0;padding:12px 18px 0}
-fieldset{border:0;padding:0;margin:14px 0}
+fieldset{border:0;padding:0;margin:0 0 6px}
 legend{padding:0;margin-bottom:4px}
 .op{font-weight:400;display:inline-flex;gap:8px;align-items:center;margin-right:24px}
 .op input{width:18px;height:18px;margin:0;accent-color:var(--hash)}
@@ -71,10 +71,6 @@ details p{max-width:75ch}
 
 <div role="tabpanel" id="p-api" aria-labelledby="t-api">
   <form id="fApi">
-    <label for="nombre">Nombre de esta llave</label>
-    <div class="fila"><input id="nombre" maxlength="60" required autocomplete="off" placeholder="Por ejemplo: Probador o Sistema de ventas" aria-describedby="ayuda">
-      <button class="crear" id="crear">Crear llave</button></div>
-    <p class="nota" id="ayuda">Es solo una etiqueta, para reconocerla después en tu config.</p>
     <fieldset>
       <legend>¿Cómo quieres la llave?</legend>
       <label class="op"><input type="radio" name="modo" value="azar" checked> Crear una al azar, de 64 letras y números</label>
@@ -82,20 +78,21 @@ details p{max-width:75ch}
     </fieldset>
     <div id="cajaPropia" hidden><label for="propia">Escribe una palabra o frase</label><input id="propia" maxlength="200" autocomplete="off" spellcheck="false"></div>
     <p class="consejo" id="consejo" role="status"></p>
+    <button class="crear" id="crear" style="margin-top:12px">Crear llave</button>
     <p class="nota">Todo pasa en tu navegador. La llave no se envía a ningún servidor ni se guarda.</p>
   </form>
   <div class="par" id="rApi" hidden>
     <section class="hoja"><h2>La llave</h2><p>Es la que envías a la API, en la cabecera <b>X-API-Key</b>. Guárdala: del hash no se puede volver a la llave.</p>
       <pre id="llave" tabindex="0"></pre><button type="button" class="chico" data-de="llave">Copiar llave</button></section>
-    <section class="hoja h"><h2>El hash</h2><p>Lo guarda la API para reconocer la llave. Este renglón va en su <b>config.php</b>, dentro de <b>API_KEYS</b>. Si ya hay un renglón con ese nombre, reemplázalo.</p>
-      <pre id="renglon" tabindex="0"></pre><button type="button" class="chico" data-de="renglon">Copiar renglón</button></section>
+    <section class="hoja h"><h2>El hash</h2><p>Es lo que guarda la API para reconocer la llave. Va en su <b>config.php</b>, dentro de <b>API_KEYS</b>.</p>
+      <pre id="hashApi" tabindex="0"></pre><button type="button" class="chico" data-de="hashApi">Copiar hash</button></section>
   </div>
   <details><summary>Comprobar si una llave y un hash son pareja</summary>
     <div class="prueba" id="cApi"><label for="aClave">Llave</label><input id="aClave" type="password" autocomplete="new-password">
-      <label for="aHash">Hash o renglón del config</label><input id="aHash" autocomplete="off" spellcheck="false"><p class="igual" id="aIgual" role="status"></p></div>
+      <label for="aHash">Hash</label><input id="aHash" autocomplete="off" spellcheck="false"><p class="igual" id="aIgual" role="status"></p></div>
   </details>
   <details><summary>Cómo revisa la llave una API en PHP</summary>
-    <p>En <b>config.php</b>, que vive en private_html y nunca va a GitHub, un renglón por cada llave:</p><pre>define('API_KEYS', [
+    <p>En <b>config.php</b>, que vive en private_html y nunca va a GitHub, un renglón por cada llave, con el nombre que quieras y su hash. No repitas nombres:</p><pre>define('API_KEYS', [
     'Probador' =&gt; 'aquí va el hash',
 ]);</pre>
     <p>Al inicio de la API, antes de hacer cualquier otra cosa:</p>
@@ -274,11 +271,9 @@ tabs.forEach((t, i) => {
 const propia = () => document.querySelector('[name=modo]:checked').value === 'propia';
 $('fApi').addEventListener('submit', async e => {
   e.preventDefault();
-  const nombre = $('nombre').value.trim(); if (!nombre) return;
   const llave = propia() ? $('propia').value.trim() : hex(crypto.getRandomValues(new Uint8Array(32)));
   if (!llave) { $('propia').focus(); return; }
-  const limpio = nombre.replace(/[\u0000-\u001f]/g, '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-  $('renglon').textContent = "'" + limpio + "' => '" + await sha256(llave) + "',";
+  $('hashApi').textContent = await sha256(llave);
   $('llave').textContent = llave; $('rApi').hidden = false;
   $('crear').textContent = propia() ? 'Calcular hash' : 'Crear otra llave';
 });
