@@ -15,11 +15,10 @@ Un hash es la huella de una clave: permite reconocerla sin guardarla.
 
 ## Clave de API
 
-1. Escribe un nombre para la llave. Es solo una etiqueta.
-2. Elige si quieres crearla al azar o escribir la tuya.
-3. Presiona **Crear llave** (o **Calcular hash**, si escribes la tuya).
-4. Copia la **llave** y ponla en el sistema que llama, en la cabecera `X-API-Key`.
-5. Copia el **renglón** y pégalo en el `config.php` de la API, dentro de `API_KEYS`:
+1. Elige si quieres crear la llave al azar o escribir la tuya.
+2. Presiona **Crear llave** (o **Calcular hash**, si escribes la tuya).
+3. Copia la **llave** y ponla en el sistema que llama, en la cabecera `X-API-Key`.
+4. Copia el **hash** y pégalo en el `config.php` de la API, dentro de `API_KEYS`, con un nombre que te ayude a reconocerlo:
 
 ```php
 define('API_KEYS', [
